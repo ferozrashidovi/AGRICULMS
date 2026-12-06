@@ -22,8 +22,8 @@ function AreaUpdates({ initialArea }: { initialArea: Area }) {
     <h1 className="!text-4xl">{t("আবহাওয়া ও বাজারদর", "Weather and market prices")}</h1>
     <div className="mb-5 flex"><AreaPicker area={area} language={language} onChange={setArea} /></div>
     <div className="farm-information-grid">
-      <WeatherPanel key={area} area={area} language={language} />
-      <MarketPrices key={area} area={area} language={language} />
+      <WeatherPanel key={`weather-${area}`} area={area} language={language} />
+      <MarketPrices key={`prices-${area}`} area={area} language={language} />
     </div>
   </main>;
 }
