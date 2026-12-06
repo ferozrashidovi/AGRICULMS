@@ -242,7 +242,9 @@ class WorkflowsTest extends TestCase
             'source' => 'Published test source', 'observed_on' => '2026-12-05', 'price' => '74.50', 'is_demo' => false,
         ])->assertCreated();
         $this->artisan('agriculms:public-demo')->expectsOutput('Created 81 labeled public demo records.')->assertSuccessful();
+        DB::table('products')->where('demo_key', 'paddy-reaper')->update(['name_bn' => 'ধান কাটার যন্ত্র', 'stock' => 1]);
         $this->artisan('agriculms:public-demo')->expectsOutput('Created 0 labeled public demo records.')->assertSuccessful();
+        $this->assertDatabaseHas('products', ['demo_key' => 'paddy-reaper', 'name_bn' => 'ধান কাটার রিপার', 'stock' => 1]);
         $this->assertDatabaseCount('market_prices', 71);
         $this->assertDatabaseCount('crop_listings', 6);
         $this->assertDatabaseCount('products', 5);

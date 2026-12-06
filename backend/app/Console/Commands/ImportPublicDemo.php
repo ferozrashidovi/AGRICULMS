@@ -61,7 +61,7 @@ class ImportPublicDemo extends Command
             foreach ([
                 ['maize-sheller', 'Maize sheller', 'ভুট্টা মাড়াই যন্ত্র', 42000, 2, 'bogura', 'Separates maize kernels from the cob.', 'ভুট্টার মোচা থেকে দানা আলাদা করার যন্ত্র।'],
                 ['irrigation-pump', 'Irrigation pump', 'সেচ পাম্প', 18500, 5, 'khulna', 'Moves water for field irrigation.', 'জমিতে সেচের পানি সরবরাহের জন্য ব্যবহৃত পাম্প।'],
-                ['paddy-reaper', 'Paddy reaper', 'ধান কাটার যন্ত্র', 95000, 2, 'chattogram', 'Cuts paddy in the field at harvest.', 'ফসল তোলার সময় জমির ধান কাটার যন্ত্র।'],
+                ['paddy-reaper', 'Paddy reaper', 'ধান কাটার রিপার', 95000, 2, 'chattogram', 'Cuts paddy in the field at harvest.', 'ফসল তোলার সময় জমির ধান কাটার যন্ত্র।'],
                 ['paddy-thresher', 'Paddy thresher', 'ধান মাড়াই যন্ত্র', 68000, 3, 'rajshahi', 'Separates paddy grain from harvested stalks.', 'কাটা ধানের শিষ থেকে ধান আলাদা করার যন্ত্র।'],
                 ['power-tiller', 'Power tiller', 'পাওয়ার টিলার', 135000, 4, 'narayanganj', 'Prepares soil for cultivation.', 'চাষের জন্য জমির মাটি প্রস্তুত করার যন্ত্র।'],
             ] as [$key, $name, $nameBn, $price, $stock, $area, $description, $descriptionBn]) {
@@ -71,6 +71,8 @@ class ImportPublicDemo extends Command
                     'price' => $price, 'stock' => $stock, 'area' => $area, 'available' => true,
                 ]);
             }
+            DB::table('products')->where('demo_key', 'paddy-reaper')->where('is_demo', true)
+                ->where('name_bn', 'ধান কাটার যন্ত্র')->update(['name_bn' => 'ধান কাটার রিপার']);
 
             return $created;
         });

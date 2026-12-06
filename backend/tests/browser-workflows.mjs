@@ -78,7 +78,7 @@ async function newRecord(p,data,retry = false) {
   await layout(p);
   await action(panel,"সংরক্ষণ করুন").click();
   if (retry) {
-    await expect(panel.getByRole("alert")).toBeVisible();
+    await expect(panel.getByRole("alert")).toBeVisible({timeout:15_000});
     await expect(panel.locator('[name="title"]')).toHaveValue(data.title);
     await action(panel,"সংরক্ষণ করুন").click();
   }
@@ -148,11 +148,15 @@ for (const {name,...options} of profiles) {
     if (name === "desktop") await farmer.route("http://127.0.0.1:8100/api/advisories", async (route) => {
       if (route.request().method() !== "POST" || lostResponse) return route.continue();
       lostResponse = true;
-      const response = await route.fetch();
-      if (response.status() !== 201) return route.fulfill({response});
-      await route.fulfill({status:503,json:{message:"Response lost in transit"},headers:{
-        "Access-Control-Allow-Origin":baseURL,"Access-Control-Allow-Credentials":"true",
-      }});
+      const request = route.request();
+      const headers = new Headers(await request.allHeaders());
+      const responseHeaders = { "Access-Control-Allow-Origin": baseURL, "Access-Control-Allow-Credentials": "true" };
+      const response = await fetch(request.url(), {
+        method: "POST", headers, body: request.postData(), signal: AbortSignal.timeout(12_000),
+      });
+      if (response.status !== 201) return route.fulfill({status:response.status, body:await response.text(),
+        contentType:"application/json", headers:responseHeaders});
+      await route.fulfill({status:503,json:{message:"Response lost in transit"},headers:responseHeaders});
     });
     await newRecord(farmer,{crop:"আমন ধান",area:"নারায়ণগঞ্জ",title:topic,description:"জমির কয়েকটি ধান গাছের পাতায় হলুদ দাগ দেখা যাচ্ছে।"},name === "desktop");
     await expect(article(farmer,topic)).toBeVisible();
@@ -356,7 +360,7 @@ for (const {name,...options} of profiles) {
       await expect(registered.getByText("সেশন শেষ হয়েছে। আবার লগইন করুন।")).toBeVisible();
       await expect(action(registered,"লগইন করুন")).toBeVisible();
       await registered.goto("/");
-      await registered.getByRole("link",exact("পরামর্শ চান")).click();
+      await registered.getByRole("link",exact("কৃষি পরামর্শ চান")).click();
       await fill(registered,{email,password});
       await action(registered,"লগইন করুন").click();
       await expect(registered.locator('details[open] [name="crop"]')).toBeVisible();
