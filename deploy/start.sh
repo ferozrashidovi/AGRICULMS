@@ -5,6 +5,7 @@ set -eu
 : "${DB_URL:?Set DB_URL to the private PostgreSQL DATABASE_URL}"
 
 test -s /app/frontend/index.html
+php artisan agriculms:migrate --no-interaction
 php artisan config:cache --no-interaction
 
 exec frankenphp run --config /etc/caddy/Caddyfile --adapter caddyfile

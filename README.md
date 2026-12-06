@@ -24,7 +24,7 @@ Use one public web service for the Next.js site and Laravel API, plus Railway Po
    | `DB_URL` | `${{Postgres.DATABASE_URL}}` |
    | `PORT` | `8080` |
 
-4. In the web service's **Settings**, use the repository root, set the **Pre-deploy Command** to `php artisan migrate --force --no-interaction`, and set the **Healthcheck Path** to `/up`. Leave build and start command overrides blank so Railway uses the Dockerfile. `/up` checks that Laravel can initialize encryption and query PostgreSQL.
+4. In the web service's **Settings**, use the repository root and set the **Healthcheck Path** to `/up`. Set the **Pre-deploy Command** to `php artisan agriculms:migrate --no-interaction` to run pending migrations before the new container starts. The container also applies pending migrations at startup under the same PostgreSQL lock. Leave build and start command overrides blank so Railway uses the Dockerfile. `/up` checks that Laravel can initialize encryption and query the required PostgreSQL schema.
 5. Under **Settings → Source**, connect the GitHub repository and choose the `main` branch. The GitHub Actions deployment check builds the production image, runs migrations on a temporary PostgreSQL database, and checks the running app. Enable **Wait for CI** in Railway if you want future deployments to wait for that check. Under **Settings → Networking**, generate a public domain targeting port `8080`.
 6. Open `/up` on the public domain and look for `{"status":"up"}`. Open the home page, navigate to the account page, and sign in after creating the first administrator below.
 

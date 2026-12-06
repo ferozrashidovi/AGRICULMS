@@ -34,8 +34,6 @@ jobs:
             --env "POSTGRES_PASSWORD=$database_password" postgres:18-alpine
           timeout 60s bash -c 'until docker exec agriculms-db pg_isready -h 127.0.0.1 -U postgres; do sleep 2; done'
 
-          docker run --rm --network agriculms-ci --env APP_KEY --env DB_URL --env DB_SSLMODE \
-            agriculms-ci php artisan migrate --force --no-interaction
           docker run -d --name agriculms-web --network agriculms-ci \
             --publish 127.0.0.1:18080:8080 --env APP_KEY --env DB_URL --env DB_SSLMODE agriculms-ci
 
@@ -44,6 +42,7 @@ jobs:
           curl -fsS --max-time 5 --retry 20 --retry-all-errors --retry-delay 2 --retry-max-time 45 \
             --output "$health_response" "$origin/up"
           jq -e '.status == "up"' "$health_response"
+          docker exec agriculms-web php artisan agriculms:migrate --no-interaction
           for path in / '/account?mode=register' /updates /account/__next.account.__PAGE__.txt; do
             curl -fsS "$origin$path" --output /dev/null
           done

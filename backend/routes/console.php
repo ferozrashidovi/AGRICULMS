@@ -5,6 +5,23 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
+Artisan::command('agriculms:migrate', function (): int {
+    $database = DB::connection();
+    $database->statement("SET lock_timeout = '30s'");
+
+    try {
+        $database->select('select pg_advisory_lock(?, ?)', [0x41475249, 1], false);
+
+        try {
+            return $this->call('migrate', ['--force' => true, '--no-interaction' => true]);
+        } finally {
+            $database->select('select pg_advisory_unlock(?, ?)', [0x41475249, 1], false);
+        }
+    } finally {
+        $database->statement('RESET lock_timeout');
+    }
+})->purpose('Apply pending PostgreSQL migrations with a deployment lock');
+
 Artisan::command('agriculms:admin {email}', function (): int {
     if (! app()->environment(['local', 'production'])) {
         $this->error('Create administrator accounts in the local or production environment.');
