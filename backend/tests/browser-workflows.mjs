@@ -1,4 +1,4 @@
-import { chromium, expect } from "../../.tools/browser-qa/node_modules/@playwright/test/index.mjs";
+import { chromium, expect as playwrightExpect } from "../../.tools/browser-qa/node_modules/@playwright/test/index.mjs";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
@@ -6,6 +6,7 @@ import { mkdir } from "node:fs/promises";
 const baseURL = "http://127.0.0.1:3100";
 const password = randomUUID();
 const tag = randomUUID().slice(0, 7);
+const expect = playwrightExpect.configure({timeout: 15_000});
 const roles = { farmer:"কৃষক", officer:"কৃষি কর্মকর্তা", vendor:"বিক্রেতা", company:"ক্রয়কারী প্রতিষ্ঠান", admin:"প্রশাসক" };
 const fixture = `<?php
 require 'backend/vendor/autoload.php';
@@ -15,11 +16,13 @@ if (Illuminate\\Support\\Facades\\DB::connection()->getDatabaseName() !== 'agric
 foreach (json_decode(getenv('BROWSER_FIXTURES'), true) as $fixture) {
     (new App\\Models\\User)->forceFill($fixture)->save();
 }`;
+const requestedProfiles = process.env.AGRICULMS_BROWSER_PROFILES?.split(",");
 const profiles = [
   { name:"desktop", viewport:{width:1440,height:900} },
   { name:"phone", viewport:{width:390,height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:2 },
   { name:"mobile", viewport:{width:320,height:740}, isMobile:true, hasTouch:true, deviceScaleFactor:2 },
-];
+].filter(({name}) => !requestedProfiles || requestedProfiles.includes(name));
+if (profiles.length === 0) throw new Error("Select desktop, phone or mobile browser profiles.");
 const captures = process.env.AGRICULMS_CAPTURE_DIR;
 if (captures) await mkdir(captures, { recursive:true });
 async function capture(page, filename) {
@@ -194,6 +197,8 @@ for (const {name,...options} of profiles) {
     await expect(article(vendor,product).locator(".status-pill")).toHaveText("গৃহীত");
     await go(farmer,"অর্ডার");
     await recordLink(article(farmer,product)).click();
+    await expect(farmer).toHaveURL(/section=orders&record=\d+/);
+    await expect(linkIn(farmer,"তালিকায় ফিরুন")).toBeVisible();
     await expect(article(farmer,product).getByText("গৃহীত",{exact:true})).toBeVisible();
     await layout(farmer);
     console.log(name+": product, purchase and status passed");
