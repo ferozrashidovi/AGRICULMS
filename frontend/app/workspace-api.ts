@@ -11,7 +11,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, method = "GET", data?: object, submission?: string): Promise<T> {
+export async function api<T>(path: string, method = "GET", data?: object, submission?: string, options?: Pick<RequestInit, "signal" | "credentials">): Promise<T> {
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Accept-Language": localStorage.getItem("agriculms-language") ?? "bn",
@@ -27,8 +27,13 @@ export async function api<T>(path: string, method = "GET", data?: object, submis
   const response = await fetch(origin + "/api" + path, {
     method, headers, credentials: "include", cache: "no-store",
     body: data ? JSON.stringify(data) : undefined,
+    ...options,
   });
-  const payload = response.status === 204 ? undefined : await response.json();
+  let payload;
+  if (response.status !== 204) {
+    if (!response.headers.get("content-type")?.includes("json")) throw new ApiError(response.status, "Expected a JSON response");
+    payload = await response.json();
+  }
   if (!response.ok) throw new ApiError(response.status, payload?.message, payload?.errors);
   return payload as T;
 }

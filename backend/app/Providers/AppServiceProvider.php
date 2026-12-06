@@ -25,6 +25,7 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(DiagnosingHealth::class, function (): void {
             app('encrypter');
             DB::table('users')->exists();
+            DB::table('market_prices')->whereNotNull('area')->exists();
         });
     }
 }

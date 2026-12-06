@@ -53,6 +53,11 @@ return [
             'lock_path' => storage_path('framework/cache/locks'),
         ],
 
+        'weather' => [
+            'driver' => 'file',
+            'path' => storage_path('framework/cache/weather'),
+        ],
+
         'storage' => [
             'driver' => 'storage',
             'disk' => env('CACHE_STORAGE_DISK'),

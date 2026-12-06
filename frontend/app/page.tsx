@@ -1,7 +1,11 @@
 "use client";
 
-import { CloudSun, Leaf, MessageCircle, ShoppingBasket, Sprout, Wheat, ChevronRight } from "lucide-react";
+import { Leaf, MessageCircle, ShoppingBasket, Sprout, Wheat, ChevronRight } from "lucide-react";
+import { useState } from "react";
 import { AccountLinks } from "./account-links";
+import { RecentCrops } from "./crop-listings";
+import { type Area } from "./farm-data";
+import { AreaPicker, MarketPrices, WeatherPanel } from "./farm-updates";
 import Link from "next/link";
 import { ResponsiveNav } from "./responsive-nav";
 import { useLanguage } from "./use-language";
@@ -9,43 +13,44 @@ import { useLanguage } from "./use-language";
 const services = [
   {
     id: "advice",
-    label: "কৃষি পরামর্শ",
+    label: "কৃষি পরামর্শ চান",
     Icon: MessageCircle,
     summary: "কৃষি কর্মকর্তাকে প্রশ্ন করুন",
     href: "/account?section=advisories&create=1",
   },
   {
-    id: "updates",
-    label: "আবহাওয়া ও বাজারদর",
-    Icon: CloudSun,
-    summary: "এলাকার হালনাগাদ তথ্য দেখুন",
-    href: "/updates",
-  },
-  {
     id: "supplies",
-    label: "কৃষি উপকরণ",
+    label: "কৃষি উপকরণ দেখুন",
     Icon: ShoppingBasket,
     summary: "পণ্য খুঁজুন ও অর্ডার দিন",
     href: "/account?section=products",
   },
   {
+    id: "sell",
+    label: "ফসল বিক্রির তালিকা দিন",
+    Icon: Sprout,
+    summary: "এলাকা, পরিমাণ ও প্রত্যাশিত দাম দিন",
+    href: "/account?section=listings&create=1",
+  },
+  {
     id: "crops",
-    label: "ফসলের বাজার",
+    label: "ফসলের বাজার দেখুন",
     Icon: Wheat,
-    summary: "ফসলের তালিকা দিন বা খুঁজুন",
-    href: "/account?section=listings",
+    summary: "বিক্রির জন্য খোলা তালিকা খুঁজুন",
+    href: "/crops",
   },
 ];
 
 const english = [
-  { label: "Agricultural advice", summary: "Ask an agricultural officer" },
-  { label: "Weather and market prices", summary: "Check local conditions and prices" },
-  { label: "Farm inputs", summary: "Find and order supplies" },
-  { label: "Crop market", summary: "List a crop or find a seller" },
+  { label: "Request agricultural advice", summary: "Ask an agricultural officer" },
+  { label: "Browse farm inputs", summary: "Find and order supplies" },
+  { label: "List a crop for sale", summary: "Add the location, quantity and asking price" },
+  { label: "Browse the crop market", summary: "Find crops currently listed for sale" },
 ];
 
 export default function Home() {
   const [language, setLanguage] = useLanguage();
+  const [area, setArea] = useState<Area>("narayanganj");
   const t = (bn: string, en: string) => language === "bn" ? bn : en;
   const items = services.map((service, index) => language === "bn" ? service : { ...service, ...english[index] });
   return (
@@ -58,7 +63,9 @@ export default function Home() {
             <span lang="en">AGRICULMS</span>
           </a>
           <ResponsiveNav label={t("প্রধান মেনু", "Main navigation")} menu={t("মেনু", "Menu")} close={t("মেনু বন্ধ করুন", "Close menu")}>
-            {items.map(({ id, label, href }) => <Link key={id} href={href}>{label}</Link>)}
+            <Link href={`/updates?area=${area}`}>{t("আবহাওয়া ও বাজারদর", "Weather and market prices")}</Link>
+            <a href="#services">{t("কৃষি সেবা", "Farm services")}</a>
+            <Link href="/crops">{t("ফসলের বাজার", "Crop market")}</Link>
             <AccountLinks />
           </ResponsiveNav>
           <div className="language-label">
@@ -74,12 +81,23 @@ export default function Home() {
             <p className="eyebrow"><Leaf size={18} aria-hidden="true" /> {t("বাংলাদেশের কৃষকের জন্য", "For farmers in Bangladesh")}</p>
             <h1>{t("কৃষির তথ্য ও বাজার", "Farming information")}<br className="hidden sm:block" /> {t("এক জায়গায়", "and markets in one place")}</h1>
             <div className="mt-6 flex flex-wrap gap-3">
-              <Link className="primary !mt-0" href="/account?section=advisories&create=1">{t("পরামর্শ চান", "Request advice")}</Link>
-              <a className="secondary" href="#services">{t("সেবাগুলো দেখুন", "Explore services")}</a>
+              <a className="primary !mt-0" href="#farm-information">{t("এলাকার তথ্য দেখুন", "See local updates")}</a>
+              <a className="secondary" href="#services">{t("কৃষি সেবা দেখুন", "Explore farm services")}</a>
             </div>
           </div>
         </section>
-        <section id="services" className="wrap services" aria-labelledby="services-title">
+        <section id="farm-information" className="wrap farm-section" aria-labelledby="farm-information-title">
+          <div className="farm-section-heading">
+            <h2 id="farm-information-title">{t("আপনার এলাকার কৃষি তথ্য", "Farming information for your area")}</h2>
+            <AreaPicker area={area} language={language} onChange={setArea} />
+          </div>
+          <div className="farm-information-grid">
+            <WeatherPanel key={area} area={area} language={language} compact />
+            <MarketPrices language={language} compact />
+          </div>
+          <Link className="card-link inline-flex" href={`/updates?area=${area}`}>{t("বিস্তারিত আবহাওয়া ও বাজারদর দেখুন", "See detailed weather and market prices")}</Link>
+        </section>
+        <section id="services" className="wrap farm-section" aria-labelledby="services-title">
           <h2 id="services-title">{t("কৃষকের জন্য সেবা", "Services for farmers")}</h2>
           <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {items.map(({ id, label, Icon, summary, href }) => (
@@ -90,6 +108,7 @@ export default function Home() {
             ))}
           </div>
         </section>
+        <RecentCrops language={language} />
       </main>
       <footer className="site-footer">
         <div className="wrap footer-inner">

@@ -2,12 +2,38 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CropMarket extends Records
 {
+    private function publishableListings(): Builder
+    {
+        return DB::table('crop_listings')->where('status', 'open')
+            ->whereIn('farmer_id', DB::table('users')->where('status', 'active')->select('id'));
+    }
+
+    private function publicCropQuery(): Builder
+    {
+        return $this->publishableListings()->where('is_demo', false)
+            ->select(['id', 'crop', 'district', 'upazila', 'quantity', 'unit', 'price', 'available_on']);
+    }
+
+    public function publicListings()
+    {
+        return $this->publicCropQuery()->latest('id')->paginate(12);
+    }
+
+    public function publicListing(int $listing)
+    {
+        $crop = $this->publicCropQuery()->find($listing);
+        abort_unless($crop, 404);
+
+        return response()->json($crop);
+    }
+
     public function showListing(Request $request, int $listing)
     {
         $id = $this->allow($request, 'farmer', 'company');
@@ -23,16 +49,16 @@ class CropMarket extends Records
     public function listings(Request $request)
     {
         $id = $this->allow($request, 'farmer', 'company');
-        $query = DB::table('crop_listings')->latest('id');
-        $request->user()->role === 'farmer' ? $query->where('farmer_id', $id)
-            : $query->where('status', 'open')->whereIn('farmer_id', DB::table('users')->where('status', 'active')->select('id'));
+        $query = $request->user()->role === 'farmer'
+            ? DB::table('crop_listings')->where('farmer_id', $id)
+            : $this->publishableListings();
         foreach (['crop', 'district', 'upazila'] as $field) {
             if ($value = trim($request->string($field)->limit(100, '')->toString())) {
                 $query->where($field, 'ilike', '%'.$value.'%');
             }
         }
 
-        return $query->paginate(25);
+        return $query->latest('id')->paginate(25);
     }
 
     public function listing(Request $request, ?int $listing = null)

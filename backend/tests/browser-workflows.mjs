@@ -106,7 +106,7 @@ for (const {name,...options} of profiles) {
   try {
     const home=await open();
     await home.goto("/");
-    if (name === "desktop") await capture(home,"01-homepage");
+    await capture(home,name === "desktop" ? "01-homepage" : `01-homepage-${name}`);
     await openMenu(home);
     await expect(home.getByRole("link",exact("লগইন"))).toBeVisible();
     if (name !== "desktop") {
@@ -183,7 +183,7 @@ for (const {name,...options} of profiles) {
     await expect(farmer.getByText("পরিবর্তন সংরক্ষিত হয়েছে।")).toBeVisible();
     await go(vendor,"অর্ডার");
     await action(article(vendor,product),"গৃহীত").click();
-    await expect(article(vendor,product).getByText("গৃহীত",{exact:true})).toBeVisible();
+    await expect(article(vendor,product).locator(".status-pill")).toHaveText("গৃহীত");
     await go(farmer,"অর্ডার");
     await recordLink(article(farmer,product)).click();
     await expect(article(farmer,product).getByText("গৃহীত",{exact:true})).toBeVisible();
@@ -253,28 +253,72 @@ for (const {name,...options} of profiles) {
     await action(quotePanel,"সংরক্ষণ করুন").click();
     await expect(article(admin,quote)).toContainText(source);
     await home.goto("/updates");
-    const publicQuote=article(home,quote);
+    const publicQuote=home.getByRole("listitem").filter({has:home.getByRole("heading",exact(quote))});
     await expect(publicQuote).toContainText(source);
     await expect(publicQuote.locator("time")).toHaveAttribute("datetime","2026-12-05");
-    await expect(publicQuote).toContainText("ডেমো দাম");
+    await expect(publicQuote).toContainText("ডেমো মূল্য");
     await layout(home);
     console.log(name+": admin approval and public demo market price passed");
 
-    stage="live weather and 503";
-    await home.getByLabel("এলাকা বাছুন").selectOption("narayanganj");
-    await action(home,"আবহাওয়া দেখুন").click();
-    await expect(article(home,"নারায়ণগঞ্জ")).toContainText("Open-Meteo",{timeout:16_000});
-    await expect(article(home,"নারায়ণগঞ্জ")).toContainText(/সংগ্রহের সময়.+Asia\/Dhaka/);
+    stage="public updates, language, and independent failures";
+    const weather = home.getByRole("region", exact("এলাকার আবহাওয়া"));
+    await expect(weather).toContainText("Open-Meteo",{timeout:16_000});
+    await expect(weather).toContainText(/সংগ্রহের সময়.+Asia\/Dhaka/);
+    await home.goto("/");
+    await home.getByLabel("এলাকা বাছুন").selectOption("chattogram");
+    await home.getByRole("link",exact("বিস্তারিত আবহাওয়া ও বাজারদর দেখুন")).click();
+    await expect(home).toHaveURL(/\/updates\?area=chattogram$/);
+    await expect(weather).toContainText("চট্টগ্রাম");
+    await expect(weather).toContainText("Open-Meteo",{timeout:16_000});
+    await expect(home.getByText("এই এলাকার বাজারদর এখনো প্রকাশিত হয়নি",{exact:true})).toBeVisible();
+
+    const headers={"Access-Control-Allow-Origin":baseURL};
+    const weatherURL="http://127.0.0.1:8100/api/weather?*";
+    const priceURL="http://127.0.0.1:8100/api/prices?*";
+    let slowWeatherStarted=false;
+    let releaseSlowWeather, finishSlowWeather;
+    const slowWeatherGate=new Promise(resolve => { releaseSlowWeather=resolve; });
+    const slowWeatherDone=new Promise(resolve => { finishSlowWeather=resolve; });
+    await home.route(weatherURL, async (route) => {
+      const area = new URL(route.request().url()).searchParams.get("area");
+      if (area === "rajshahi") return route.fulfill({status:503,json:{message:"Unavailable"},headers});
+      if (area === "dhaka") { slowWeatherStarted=true; await slowWeatherGate; }
+      await route.fulfill({json:{area,source:"Open-Meteo",retrieved_at:"2026-12-06T15:30:00+06:00",stale:false,
+        current:{temperature_2m:area === "dhaka" ? 39 : 23,weather_code:0},units:{temperature_2m:"°C"}},headers}).catch(() => {});
+      if (area === "dhaka") finishSlowWeather();
+    });
+    const picker=home.getByLabel("এলাকা বাছুন");
+    await picker.selectOption("dhaka");
+    await expect.poll(() => slowWeatherStarted).toBe(true);
+    await picker.selectOption("chattogram");
+    await picker.selectOption("narayanganj");
+    await expect(weather).toContainText("২৩°C");
+    releaseSlowWeather();
+    await slowWeatherDone;
+    await expect(weather).not.toContainText("৩৯°C");
+    await expect(publicQuote).toBeVisible();
+    await picker.selectOption("rajshahi");
+    await expect(weather.getByRole("alert")).toContainText("আবহাওয়ার তথ্য পাওয়া যায়নি।");
+    await expect(weather.getByRole("button",exact("আবার চেষ্টা করুন"))).toBeVisible();
+    await home.route(priceURL, route => route.fulfill({status:500,json:{message:"Unavailable"},headers}));
+    await picker.selectOption("narayanganj");
+    await expect(weather).toContainText("২৩°C");
+    await expect(home.getByText("বাজারদর লোড করা যায়নি।",{exact:true})).toBeVisible();
+    await home.unroute(priceURL);
+    await home.getByRole("region",exact("প্রকাশিত বাজারদর")).getByRole("button",exact("আবার চেষ্টা করুন")).click();
+    await expect(publicQuote).toBeVisible();
     await layout(home);
-    await home.route("http://127.0.0.1:8100/api/weather?*", route => route.fulfill({status:503,json:{message:"Unavailable"},headers:{"Access-Control-Allow-Origin":baseURL,"Access-Control-Allow-Credentials":"true"}}));
-    await home.getByLabel("এলাকা বাছুন").selectOption("dhaka");
-    await action(home,"আবহাওয়া দেখুন").click();
-    await expect(home.getByRole("main").getByRole("alert", { name: "" }).filter({
-      hasText: "আবহাওয়ার তথ্য পাওয়া যায়নি। কিছুক্ষণ পরে আবার চেষ্টা করুন।",
-    })).toBeVisible();
-    await expect(article(home,"নারায়ণগঞ্জ")).toHaveCount(0);
+    await home.getByLabel("ভাষা").selectOption("en");
+    await expect(home.getByRole("heading",exact("Weather and market prices"))).toBeVisible();
+    await expect(home.getByRole("region",exact("Local weather"))).toContainText("Narayanganj");
     await layout(home);
-    console.log(name+": live weather and simulated service unavailable passed");
+    await home.goto("/");
+    await expect(home.getByRole("heading",exact("Farming information for your area"))).toBeVisible();
+    await expect(home.getByRole("link",exact("List a crop for sale"))).toHaveAttribute("href", "/account?section=listings&create=1");
+    await expect(home.getByRole("link",exact("Browse the crop market"))).toHaveAttribute("href", "/crops");
+    await layout(home);
+    await home.getByLabel("Language").selectOption("bn");
+    console.log(name+": weather, market states, area context, navigation and both languages passed");
 
     if (name === "desktop") {
       stage="registration, language, profile and expired session";

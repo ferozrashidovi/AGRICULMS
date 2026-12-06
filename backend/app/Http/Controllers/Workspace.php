@@ -3,19 +3,27 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\Rule;
 
 class Workspace extends Records
 {
     private const AREAS = [
-        'dhaka' => [23.8103, 90.4125], 'narayanganj' => [23.6238, 90.5000], 'bogura' => [24.8465, 89.3773],
-        'rajshahi' => [24.3745, 88.6042], 'rangpur' => [25.7439, 89.2752], 'khulna' => [22.8456, 89.5403],
-        'barishal' => [22.7010, 90.3535], 'sylhet' => [24.8949, 91.8687], 'chattogram' => [22.3569, 91.7832],
-        'mymensingh' => [24.7471, 90.4203],
+        'dhaka' => [23.8103, 90.4125, ['ঢাকা', 'Dacca']],
+        'narayanganj' => [23.6238, 90.5000, ['নারায়ণগঞ্জ', 'নারায়ণগঞ্জ']],
+        'bogura' => [24.8465, 89.3773, ['বগুড়া', 'বগুড়া', 'Bogra']],
+        'rajshahi' => [24.3745, 88.6042, ['রাজশাহী']],
+        'rangpur' => [25.7439, 89.2752, ['রংপুর']],
+        'khulna' => [22.8456, 89.5403, ['খুলনা']],
+        'barishal' => [22.7010, 90.3535, ['বরিশাল', 'Barisal']],
+        'sylhet' => [24.8949, 91.8687, ['সিলেট']],
+        'chattogram' => [22.3569, 91.7832, ['চট্টগ্রাম', 'Chittagong', 'Chattagram']],
+        'mymensingh' => [24.7471, 90.4203, ['ময়মনসিংহ', 'ময়মনসিংহ']],
     ];
 
     public function overview(Request $request)
@@ -85,7 +93,11 @@ class Workspace extends Records
         $weather = null;
         try {
             $postgres = DB::connection()->getDriverName() === 'pgsql' && (int) DB::scalar('select 1') === 1;
-            $weather = Cache::get('weather:last-success-at');
+        } catch (\Throwable $failure) {
+            report($failure);
+        }
+        try {
+            $weather = Cache::store('weather')->get('last-success-at');
         } catch (\Throwable $failure) {
             report($failure);
         }
@@ -162,9 +174,39 @@ class Workspace extends Records
             ->select('activity.*', 'users.name as actor_name')->latest('activity.id')->paginate(25);
     }
 
-    public function prices()
+    public function prices(Request $request)
     {
-        return DB::table('market_prices')->orderByDesc('observed_on')->orderByDesc('id')->paginate(25);
+        $filters = $request->validate([
+            'area' => ['nullable', Rule::in(array_keys(self::AREAS))],
+            'limit' => 'sometimes|integer|min:1|max:25',
+        ]);
+        $query = DB::table('market_prices')->orderByDesc('observed_on')->orderByDesc('id');
+        if ($area = $filters['area'] ?? null) {
+            $query->where(function ($scope) use ($area): void {
+                $scope->where('area', $area)->orWhere(function ($legacy) use ($area): void {
+                    $legacy->whereNull('area')->where(function ($market) use ($area): void {
+                        foreach ([$area, ...self::AREAS[$area][2]] as $name) {
+                            $market->orWhere('market', 'ilike', '%'.$name.'%');
+                        }
+                    });
+                });
+            });
+        }
+
+        try {
+            return $query->paginate((int) ($filters['limit'] ?? 25))->withQueryString();
+        } catch (QueryException $failure) {
+            report($failure);
+            $state = (string) $failure->getCode();
+            $reason = match (true) {
+                in_array($state, ['42P01', '42703'], true) => 'market_price_schema_missing',
+                str_starts_with($state, '28') => 'database_authentication_failed',
+                str_starts_with($state, '08'), $state === '3D000' => 'database_connection_failed',
+                default => 'market_price_query_failed',
+            };
+
+            return response()->json(['message' => __('Service unavailable'), 'reason' => $reason], 503);
+        }
     }
 
     public function price(Request $request, ?int $price = null)
@@ -176,6 +218,7 @@ class Workspace extends Records
             'observed_on' => 'required|date_format:Y-m-d',
             'price' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
             'is_demo' => 'required|boolean',
+            'area' => ['nullable', Rule::in(array_keys(self::AREAS))],
         ]);
 
         return DB::transaction(function () use ($price, $data, $id) {
@@ -191,32 +234,44 @@ class Workspace extends Records
 
     public function weather(Request $request)
     {
-        $area = $request->validate(['area' => 'required|in:'.implode(',', array_keys(self::AREAS))])['area'];
+        $area = $request->validate(['area' => ['required', Rule::in(array_keys(self::AREAS))]])['area'];
         [$lat, $lng] = self::AREAS[$area];
+        $cache = Cache::store('weather');
+        $cacheKey = 'current:v1:'.$area;
+        $cached = $cache->get($cacheKey);
+        if ($cached && now()->timestamp - strtotime($cached['retrieved_at']) < 300) {
+            return $cached;
+        }
+
         try {
             $client = Http::connectTimeout(4)->timeout(8);
             if (PHP_OS_FAMILY === 'Windows' && defined('CURLSSLOPT_NATIVE_CA')) {
                 $client->withOptions(['curl' => [CURLOPT_SSL_OPTIONS => CURLSSLOPT_NATIVE_CA]]);
             }
             $forecast = $client->get('https://api.open-meteo.com/v1/forecast', [
-                'latitude' => $lat, 'longitude' => $lng, 'current' => 'temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m',
+                'latitude' => $lat, 'longitude' => $lng, 'current' => 'temperature_2m,weather_code,relative_humidity_2m,precipitation,wind_speed_10m',
                 'timezone' => 'Asia/Dhaka',
             ])->throw()->json();
-        } catch (HttpClientException) {
-            abort(503);
-        }
-        abort_unless(isset($forecast['current'], $forecast['current_units']), 503);
-        $retrieved = now('Asia/Dhaka')->toIso8601String();
-        try {
-            Cache::forever('weather:last-success-at', $retrieved);
-        } catch (\Throwable $failure) {
+        } catch (HttpClientException $failure) {
             report($failure);
+            $forecast = null;
+        }
+        if (! is_numeric($forecast['current']['temperature_2m'] ?? null)
+            || ! is_numeric($forecast['current']['weather_code'] ?? null)
+            || ! is_array($forecast['current_units'] ?? null)) {
+            abort_unless($cached, 503);
+
+            return array_replace($cached, ['stale' => true]);
         }
 
-        return [
+        $result = [
             'area' => $area, 'source' => 'Open-Meteo', 'timezone' => 'Asia/Dhaka',
-            'retrieved_at' => $retrieved,
+            'retrieved_at' => now('Asia/Dhaka')->toIso8601String(), 'stale' => false,
             'current' => $forecast['current'], 'units' => $forecast['current_units'],
         ];
+        $cache->put($cacheKey, $result, now()->addDay());
+        $cache->forever('last-success-at', $result['retrieved_at']);
+
+        return $result;
     }
 }

@@ -47,7 +47,9 @@ jobs:
           for path in / '/account?mode=register' /updates /account/__next.account.__PAGE__.txt; do
             curl -fsS "$origin$path" --output /dev/null
           done
-          curl -fsS "$origin/api/prices" | jq -e '.data | type == "array"'
+          curl -fsS "$origin/api/prices?area=chattogram" | jq -e '.data | type == "array"'
+          curl -sS --output /dev/null --write-out '%{http_code}' --header 'Accept: application/json' "$origin/api/weather?area=unsupported" | grep -qx 422
+          curl -fsS "$origin/api/public/crops" | jq -e '.data | type == "array"'
 
           cookie_headers="$RUNNER_TEMP/agriculms-cookies.txt"
           curl -fsS --dump-header "$cookie_headers" "$origin/sanctum/csrf-cookie" --output /dev/null

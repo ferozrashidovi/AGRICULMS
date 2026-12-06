@@ -21,6 +21,9 @@ export default function AccountPortal() {
   const status = params.get("status") ?? "";
   const create = params.get("create") === "1";
   const register = mode === "register";
+  const alternateMode = new URLSearchParams(params.toString());
+  if (register) alternateMode.delete("mode");
+  else alternateMode.set("mode", "register");
   const [language, setLanguage] = useLanguage();
   const [account, setAccount] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
@@ -126,7 +129,7 @@ export default function AccountPortal() {
             </button>
           </form>}
           {account ? <button className="card-link cursor-pointer" type="button" disabled={busy} onClick={logout}>{t("লগআউট", "Sign out")}</button> :
-            <Link className="card-link" href={register ? "/account" : "/account?mode=register"}>
+            <Link className="card-link" href={alternateMode.size ? `/account?${alternateMode}` : "/account"}>
               {register ? t("আগেই অ্যাকাউন্ট আছে? লগইন করুন", "Already have an account? Sign in") : t("নতুন অ্যাকাউন্ট খুলুন", "Create an account")}
             </Link>}
         </>}

@@ -34,8 +34,9 @@ body {
 nav { display: flex; flex-wrap: wrap; gap: .2rem .35rem; }
 nav a { display: inline-flex; min-height: 44px; align-items: center; padding: .35rem .65rem; border-radius: .5rem; font-weight: 650; }
 nav a:hover, footer a:hover { text-decoration: underline; }
-.hero { color: white; background-color: #164731; background-image: linear-gradient(90deg, #092c20f5, #0d3528a6 58%, #0b2e2336), var(--hero-photo, none); background-size: cover; background-position: center, center 52%; }
-.hero-inner { padding-block: clamp(3.5rem, 8vw, 7.25rem); }
+.hero { color: white; background-color: #164731; background-image: linear-gradient(90deg, #092c20f5, #0d3528a6 58%, #0b2e2336), var(--hero-photo, none); background-size: cover; background-position: center, center 32%; }
+.hero-inner { padding-block: clamp(2.65rem, 5vw, 4.25rem); }
+.hero h1 { font-size: clamp(2.1rem, 4.65vw, 3.75rem); max-width: 47rem; }
 .eyebrow { display: flex; gap: .5rem; align-items: center; color: #e6f5ce; font-weight: 700; }
 h1 { font-size: clamp(2.15rem, 6vw, 4.5rem); font-weight: 800; line-height: 1.2; margin-block: 1rem; }
 .hero-copy { max-width: 29rem; font-size: clamp(1.05rem, 2vw, 1.28rem); color: #f1f7ef; }
@@ -122,6 +123,31 @@ summary { cursor: pointer; font-weight: 700; min-height: 44px; align-content: ce
 .recent-name { display: flex; justify-content: space-between; align-items: center; gap: .5rem; color: var(--green-hover); font-weight: 700; }
 .recent-name svg { flex: none; }
 .recent-name:hover { text-decoration: underline; }
+.farm-section { padding-block: clamp(1.55rem, 3.5vw, 2.8rem); }
+.farm-section + .farm-section { border-top: 1px solid var(--line); }
+.farm-section-heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .7rem 1.2rem; margin-bottom: 1rem; }
+.farm-section-heading h2 { max-width: 34ch; }
+.farm-information-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (min-width: 800px) {
+  .farm-information-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+}
+.feed-panel { display: grid; min-width: 0; gap: .65rem; padding: clamp(1rem, 2.4vw, 1.45rem); background: var(--surface); border: 1px solid var(--line); border-radius: .95rem; overflow-wrap: anywhere; }
+.feed-heading, .weather-reading, .price-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .75rem; }
+.feed-heading svg { color: var(--green); flex: none; }
+.feed-location { color: var(--muted); font-weight: 700; }
+.weather-reading { gap: .35rem 1rem; }
+.weather-reading strong { font-size: clamp(2rem, 5vw, 3rem); color: var(--green-hover); line-height: 1.2; }
+.weather-metrics { display: flex; flex-wrap: wrap; gap: .6rem 1rem; border-block: 1px solid var(--line); padding-block: .6rem; }
+.weather-metrics dt, .feed-meta { font-size: .875rem; color: var(--muted); }
+.weather-metrics dd { font-weight: 700; }
+.feed-meta > div { display: flex; flex-wrap: wrap; gap: .15rem .45rem; }
+.feed-meta dt { font-weight: 650; }
+.feed-list li { border-top: 1px solid var(--line); padding-block: .65rem; }
+.feed-list li:last-child { padding-bottom: 0; }
+.price-heading { justify-content: space-between; }
+.price-heading strong:last-child { color: var(--green-hover); }
+.feed-list .status-pill { margin-inline-start: .45rem; margin-block: .2rem; font-size: .8rem; }
+.feed-error { display: flex; align-items: start; flex-wrap: wrap; gap: .55rem 1rem; color: var(--danger); }
 @media (max-width: 900px) {
   .nav-toggle { display: inline-flex; }
   .nav-shell nav { display: none; margin-top: .45rem; }
@@ -130,6 +156,10 @@ summary { cursor: pointer; font-weight: 700; min-height: 44px; align-content: ce
   .header-inner nav { justify-content: flex-start; }
 }
 @media (max-width: 639px) {
+  .hero { background-image: none; }
+  .hero::before { content: ""; display: block; height: clamp(7rem, 26vw, 10rem); background: var(--hero-photo) center 28% / cover; }
+  .hero-inner { padding-block: 1.5rem 2rem; }
+  .hero h1 { font-size: clamp(1.95rem, 7.5vw, 2.65rem); }
   .nav-shell[data-open="true"] nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   nav a { overflow-wrap: anywhere; }
 }

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import Link from "next/link";
 import { Activity, Bell, ChevronRight, CircleCheck, ClipboardList, Clock3, CloudSun, FolderOpen, Inbox, LayoutDashboard, MessageSquare, Package, Plus, ShoppingBag, Sprout, Tags, UserRound, Users, Wheat, type LucideIcon } from "lucide-react";
 import { api, ApiError, type Account, type Role } from "../workspace-api";
+import { areas, type Area } from "../farm-data";
+import { Weather } from "../farm-updates";
 import { ResponsiveNav } from "../responsive-nav";
 
 type Language = "bn" | "en";
@@ -88,19 +90,13 @@ const fields: Record<string, Field[]> = {
   advisories: [["crop", "ফসল", "Crop"], ["area", "এলাকা", "Area"], ["title", "শিরোনাম", "Title"], ["description", "বিবরণ", "Description", "textarea"]],
   products: [["name", "পণ্যের নাম", "Product name"], ["category", "ধরন", "Category"], ["description", "বিবরণ", "Description", "textarea"], ["unit", "একক", "Unit"], ["price", "এককের দাম (৳)", "Unit price (BDT)", "decimal"], ["stock", "মজুত", "Stock", "number"], ["available", "প্রকাশিত", "Published", "checkbox"]],
   listings: [["crop", "ফসল", "Crop"], ["quantity", "পরিমাণ", "Quantity", "decimal"], ["unit", "একক", "Unit"], ["district", "জেলা", "District"], ["upazila", "উপজেলা", "Upazila"], ["price", "প্রত্যাশিত একক দাম (৳)", "Asking price per unit (BDT)", "decimal"], ["available_on", "প্রাপ্যতার তারিখ", "Available from", "date"], ["status", "অবস্থা", "Status", "select", ["open", "closed"]]],
-  prices: [["product", "পণ্য", "Product"], ["market", "বাজার বা জেলা", "Market or district"], ["unit", "একক", "Unit"], ["price", "এককের দাম (৳)", "Unit price (BDT)", "decimal"], ["observed_on", "তথ্যের তারিখ", "Observed on", "date"], ["source", "যাচাই করা উৎস", "Verified source"], ["is_demo", "ডেমো তথ্য", "Demo data", "checkbox"]],
+  prices: [["product", "পণ্য", "Product"], ["market", "বাজার বা জেলা", "Market or district"], ["area", "এলাকা (ঐচ্ছিক)", "Area (optional)", "select", ["", ...Object.keys(areas)]], ["unit", "একক", "Unit"], ["price", "এককের দাম (৳)", "Unit price (BDT)", "decimal"], ["observed_on", "তথ্যের তারিখ", "Observed on", "date"], ["source", "যাচাই করা উৎস", "Verified source"], ["is_demo", "ডেমো তথ্য", "Demo data", "checkbox"]],
 };
-const areas: Record<string, [string, string]> = {
-  dhaka: ["ঢাকা", "Dhaka"], narayanganj: ["নারায়ণগঞ্জ", "Narayanganj"], bogura: ["বগুড়া", "Bogura"],
-  rajshahi: ["রাজশাহী", "Rajshahi"], rangpur: ["রংপুর", "Rangpur"], khulna: ["খুলনা", "Khulna"],
-  barishal: ["বরিশাল", "Barishal"], sylhet: ["সিলেট", "Sylhet"], chattogram: ["চট্টগ্রাম", "Chattogram"],
-  mymensingh: ["ময়মনসিংহ", "Mymensingh"],
-};
-const metricLabels: Record<string, [string, string]> = {
-  temperature_2m: ["তাপমাত্রা", "Temperature"], relative_humidity_2m: ["আপেক্ষিক আর্দ্রতা", "Relative humidity"],
-  precipitation: ["বৃষ্টিপাত", "Precipitation"], wind_speed_10m: ["বাতাসের গতি", "Wind speed"],
-};
-function label(key: string, t: Translate) { return labels[key] ? t(...labels[key]) : key; }
+function label(key: string, t: Translate) {
+  if (key === "") return t("এলাকা নির্বাচন করা হয়নি", "No area selected");
+  if (Object.hasOwn(areas, key)) return t(areas[key as Area][0], areas[key as Area][1]);
+  return labels[key] ? t(...labels[key]) : key;
+}
 function orderTotal(price: unknown, quantity: unknown) {
   const [whole, fraction = ""] = String(price).split(".");
   const units = /^\d+$/.test(String(quantity)) ? BigInt(String(quantity)) : BigInt(0);
@@ -450,23 +446,4 @@ function SystemStatus({ language, onExpired }: { language: Language; onExpired: 
     <p>{t("শেষ সফল আবহাওয়া সংগ্রহ", "Last successful weather retrieval")} · {check?.weather_at ? date(check.weather_at, language) + " (Asia/Dhaka)" : unknown}</p>
     <div><button className="secondary" disabled={loading} onClick={() => { setFailed(false); setLoading(true); retry((value) => value + 1); }}>{t("আবার যাচাই করুন", "Check again")}</button></div>
   </article>;
-}
-
-export function Weather({ language }: { language: Language }) {
-  const t: Translate = (bn, en) => language === "bn" ? bn : en;
-  const [area, setArea] = useState("narayanganj");
-  const [result, setResult] = useState<{ area: string; retrieved_at: string; source: string; current: Record<string, number>; units: Record<string, string> }>();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  return <section className="grid gap-3">
-    <form className="flex flex-wrap items-end gap-3" onSubmit={async (event) => {
-      event.preventDefault(); setBusy(true); setFailed(false); setResult(undefined);
-      try { setResult(await api("/weather?area=" + area)); } catch { setFailed(true); } finally { setBusy(false); }
-    }}>
-      <label className="grid gap-1">{t("এলাকা বাছুন", "Choose an area")}<select className="account-input" value={area} onChange={(event) => setArea(event.target.value)}>{Object.entries(areas).map(([key, names]) => <option key={key} value={key}>{t(...names)}</option>)}</select></label>
-      <button className="primary !mt-0" disabled={busy}>{busy ? t("লোড হচ্ছে…", "Loading…") : t("আবহাওয়া দেখুন", "Get weather")}</button>
-    </form>
-    {failed && <p role="alert" className="text-red-800">{t("আবহাওয়ার তথ্য পাওয়া যায়নি। কিছুক্ষণ পরে আবার চেষ্টা করুন।", "Weather data is unavailable. Try again in a moment.")}</p>}
-    {result && <article><h3>{t(...areas[result.area])}</h3>{Object.entries(metricLabels).map(([key, names]) => <p key={key}>{t(...names)} · {result.current[key] ?? "–"} {result.units[key]}</p>)}<p>{t("উৎস", "Source")} · {result.source}</p><p>{t("সংগ্রহের সময়", "Retrieved")} · {date(result.retrieved_at, language)} (Asia/Dhaka)</p></article>}
-  </section>;
 }

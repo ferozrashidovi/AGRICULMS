@@ -6,7 +6,9 @@ use App\Http\Controllers\CropMarket;
 use App\Http\Controllers\Marketplace;
 use App\Http\Controllers\Workspace;
 use App\Http\Middleware\ReplayFormSubmission;
+use App\Http\Middleware\ThrottleWeather;
 use Illuminate\Support\Facades\Route;
+use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 
 Route::pattern('case', '[0-9]+');
 Route::pattern('product', '[0-9]+');
@@ -19,8 +21,12 @@ Route::pattern('price', '[0-9]+');
 
 Route::post('/register', [Accounts::class, 'register'])->middleware('throttle:8,1');
 Route::post('/login', [Accounts::class, 'login'])->middleware('throttle:12,1');
-Route::get('/prices', [Workspace::class, 'prices']);
-Route::get('/weather', [Workspace::class, 'weather'])->middleware('throttle:30,1');
+Route::withoutMiddleware(EnsureFrontendRequestsAreStateful::class)->group(function () {
+    Route::get('/prices', [Workspace::class, 'prices']);
+    Route::get('/weather', [Workspace::class, 'weather'])->middleware(ThrottleWeather::with(30, 1, 'weather:'));
+    Route::get('/public/crops', [CropMarket::class, 'publicListings']);
+    Route::get('/public/crops/{listing}', [CropMarket::class, 'publicListing']);
+});
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/me', [Accounts::class, 'me']);

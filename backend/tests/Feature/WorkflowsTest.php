@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -164,11 +165,71 @@ class WorkflowsTest extends TestCase
         $this->getJson('/api/admin/system')->assertForbidden();
         $this->actingAs($admin)->postJson('/api/admin/prices', $quote)->assertCreated();
         $this->getJson('/api/prices')->assertOk()->assertJsonPath('data.0.is_demo', true);
+        $this->getJson('/api/prices?area=narayanganj')->assertOk()->assertJsonPath('data.0.market', 'নারায়ণগঞ্জ');
+        $this->getJson('/api/prices?area=chattogram')->assertOk()->assertJsonCount(0, 'data');
+        $this->postJson('/api/admin/prices', array_replace($quote, ['product' => 'Rice', 'market' => 'Khatunganj', 'area' => 'chattogram', 'is_demo' => false]))->assertCreated();
+        $this->getJson('/api/prices?area=chattogram')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.market', 'Khatunganj');
+        $this->getJson('/api/prices?area=unsupported')->assertUnprocessable();
+
+        config(['cache.stores.weather' => ['driver' => 'array']]);
         Http::fake(['api.open-meteo.com/*' => Http::sequence()
-            ->push(['current' => ['temperature_2m' => 24], 'current_units' => ['temperature_2m' => '°C']])
+            ->push(['current' => ['temperature_2m' => 24, 'weather_code' => 2], 'current_units' => ['temperature_2m' => '°C']])
+            ->push(['current' => ['temperature_2m' => 26, 'weather_code' => 0], 'current_units' => ['temperature_2m' => '°C']])
+            ->push([], 503)
             ->push([], 503)]);
-        $this->getJson('/api/weather?area=narayanganj')->assertOk()->assertJsonPath('timezone', 'Asia/Dhaka')->assertJsonPath('source', 'Open-Meteo');
+        $first = $this->getJson('/api/weather?area=narayanganj')->assertOk()->assertJsonPath('timezone', 'Asia/Dhaka')
+            ->assertJsonPath('source', 'Open-Meteo')->assertJsonPath('stale', false)->json('retrieved_at');
+        $this->getJson('/api/weather?area=chattogram')->assertOk()->assertJsonPath('area', 'chattogram')->assertJsonPath('current.temperature_2m', 26);
         $this->getJson('/api/admin/system')->assertOk()->assertJsonPath('postgres', true)->assertJsonStructure(['api_at', 'weather_at']);
-        $this->getJson('/api/weather?area=narayanganj')->assertServiceUnavailable();
+        $this->travel(6)->minutes();
+        $this->getJson('/api/weather?area=narayanganj')->assertOk()->assertJsonPath('stale', true)->assertJsonPath('current.temperature_2m', 24)->assertJsonPath('retrieved_at', $first);
+        $this->getJson('/api/weather?area=dhaka')->assertServiceUnavailable();
+    }
+
+    public function test_weather_uses_provider_coordinates_without_using_the_database_session_or_cache(): void
+    {
+        config([
+            'database.connections.unavailable' => ['driver' => 'pgsql', 'host' => '127.0.0.1', 'port' => 1, 'database' => 'unused'],
+            'cache.default' => 'database', 'cache.stores.database.connection' => 'unavailable',
+            'cache.stores.weather' => ['driver' => 'array'],
+            'session.driver' => 'database', 'session.connection' => 'unavailable',
+        ]);
+        $locations = [
+            'dhaka' => [23.8103, 90.4125], 'narayanganj' => [23.6238, 90.5], 'bogura' => [24.8465, 89.3773],
+            'rajshahi' => [24.3745, 88.6042], 'rangpur' => [25.7439, 89.2752], 'khulna' => [22.8456, 89.5403],
+            'barishal' => [22.701, 90.3535], 'sylhet' => [24.8949, 91.8687], 'chattogram' => [22.3569, 91.7832],
+            'mymensingh' => [24.7471, 90.4203],
+        ];
+        Http::fake(['api.open-meteo.com/*' => Http::response(['current' => ['temperature_2m' => 24, 'weather_code' => 3], 'current_units' => ['temperature_2m' => '°C']])]);
+        foreach ($locations as $area => [$latitude, $longitude]) {
+            $this->getJson('/api/weather?area='.$area, ['Referer' => 'http://127.0.0.1:3000/updates'])->assertOk()->assertJsonPath('area', $area);
+            Http::assertSent(function (Request $request) use ($latitude, $longitude): bool {
+                parse_str(parse_url($request->url(), PHP_URL_QUERY), $query);
+
+                return (float) $query['latitude'] === $latitude && (float) $query['longitude'] === $longitude
+                    && $query['timezone'] === 'Asia/Dhaka' && str_contains($query['current'], 'weather_code');
+            });
+        }
+        Http::assertSentCount(count($locations));
+    }
+
+    public function test_public_crop_pages_expose_only_fields_from_open_real_listings(): void
+    {
+        $farmer = $this->account('farmer');
+        $suspended = $this->account('farmer', 'suspended');
+        $values = ['crop' => 'গাজর', 'unit' => 'কেজি', 'district' => 'বগুড়া', 'upazila' => 'শেরপুর',
+            'quantity' => 15, 'price' => 35, 'available_on' => '2026-12-08', 'status' => 'open', 'farmer_id' => $farmer->id];
+        $open = DB::table('crop_listings')->insertGetId($values);
+        $closed = DB::table('crop_listings')->insertGetId(array_replace($values, ['status' => 'closed']));
+        $blocked = DB::table('crop_listings')->insertGetId(array_replace($values, ['farmer_id' => $suspended->id]));
+        $demo = DB::table('crop_listings')->insertGetId($values + ['is_demo' => true]);
+        $this->getJson('/api/public/crops')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $open)->assertJsonMissingPath('data.0.farmer_id');
+        $this->getJson('/api/public/crops/'.$open)->assertOk()->assertExactJson([
+            'id' => $open, 'crop' => 'গাজর', 'unit' => 'কেজি', 'district' => 'বগুড়া', 'upazila' => 'শেরপুর',
+            'price' => '35.00', 'quantity' => '15.00', 'available_on' => '2026-12-08',
+        ]);
+        foreach ([$closed, $blocked, $demo] as $id) {
+            $this->getJson('/api/public/crops/'.$id)->assertNotFound();
+        }
     }
 }
