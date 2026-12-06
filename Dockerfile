@@ -14,7 +14,7 @@ FROM composer:2 AS composer-bin
 FROM dunglas/frankenphp:1-php8.4-bookworm AS runtime
 WORKDIR /app/backend
 
-RUN install-php-extensions intl opcache pdo_pgsql
+RUN install-php-extensions intl opcache pdo_pgsql zip
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
     && setcap -r /usr/local/bin/frankenphp \
     && useradd --system --user-group --create-home agriculms \
