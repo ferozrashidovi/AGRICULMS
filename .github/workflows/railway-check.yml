@@ -40,7 +40,10 @@ jobs:
             --publish 127.0.0.1:18080:8080 --env APP_KEY --env DB_URL --env DB_SSLMODE agriculms-ci
 
           origin=http://127.0.0.1:18080
-          curl -fsS --retry 20 --retry-connrefused --retry-delay 2 "$origin/up" | jq -e '.status == "up"'
+          health_response="$RUNNER_TEMP/agriculms-health.json"
+          curl -fsS --max-time 5 --retry 20 --retry-all-errors --retry-delay 2 --retry-max-time 45 \
+            --output "$health_response" "$origin/up"
+          jq -e '.status == "up"' "$health_response"
           for path in / '/account?mode=register' /updates /account/__next.account.__PAGE__.txt; do
             curl -fsS "$origin$path" --output /dev/null
           done
