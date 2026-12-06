@@ -1,0 +1,222 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\User;
+use Illuminate\Http\Client\HttpClientException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+
+class Workspace extends Records
+{
+    private const AREAS = [
+        'dhaka' => [23.8103, 90.4125], 'narayanganj' => [23.6238, 90.5000], 'bogura' => [24.8465, 89.3773],
+        'rajshahi' => [24.3745, 88.6042], 'rangpur' => [25.7439, 89.2752], 'khulna' => [22.8456, 89.5403],
+        'barishal' => [22.7010, 90.3535], 'sylhet' => [24.8949, 91.8687], 'chattogram' => [22.3569, 91.7832],
+        'mymensingh' => [24.7471, 90.4203],
+    ];
+
+    public function overview(Request $request)
+    {
+        $role = $request->user()->role;
+        $id = $this->allow($request, ...Accounts::ROLES);
+        $queries = match ($role) {
+            'farmer' => [
+                'advisories' => DB::table('advisories')->where('farmer_id', $id),
+                'orders' => DB::table('orders')->where('farmer_id', $id),
+                'listings' => DB::table('crop_listings')->where('farmer_id', $id),
+                'enquiries' => DB::table('enquiries')->whereIn('listing_id', DB::table('crop_listings')->where('farmer_id', $id)->select('id')),
+            ],
+            'officer' => ['advisories' => DB::table('advisories')->where('officer_id', $id)],
+            'vendor' => [
+                'products' => DB::table('products')->where('vendor_id', $id),
+                'orders' => DB::table('orders')->where('vendor_id', $id),
+            ],
+            'company' => ['enquiries' => DB::table('enquiries')->where('company_id', $id)],
+            'admin' => [
+                'users' => DB::table('users'), 'advisories' => DB::table('advisories'),
+                'orders' => DB::table('orders'), 'enquiries' => DB::table('enquiries'),
+            ],
+        };
+        $counts = $recent = [];
+        foreach ($queries as $module => $query) {
+            $counts[$module] = (clone $query)->count();
+            if ($module !== 'users') {
+                $columns = match ($module) {
+                    'advisories' => ['title', 'status'],
+                    'orders' => ['product_name', 'status'],
+                    'listings' => ['crop', 'status'],
+                    'enquiries' => ['status'],
+                    'products' => ['name'],
+                };
+                $recent[$module] = $query->latest('id')->limit(2)->get(['id', 'created_at', ...$columns]);
+            }
+        }
+
+        $unread = DB::table('notices')->where('user_id', $id)->whereNull('read_at')->count();
+        $sales = null;
+        if ($role === 'vendor') {
+            $start = now('Asia/Dhaka')->startOfMonth();
+            $end = $start->copy()->addMonth();
+            $delivered = DB::table('orders')->where('vendor_id', $id)->where('status', 'delivered')
+                ->where('created_at', '>=', $start->copy()->utc())->where('created_at', '<', $end->utc())
+                ->selectRaw('count(*) AS order_count, coalesce(sum(price * quantity), 0)::text AS total')->first();
+            $sales = ['month' => $start->format('Y-m'), 'order_count' => $delivered->order_count, 'total' => $delivered->total];
+        }
+
+        $attention = match ($role) {
+            'officer' => ['open' => DB::table('advisories')->where('status', 'open')->count(),
+                'assigned' => DB::table('advisories')->where('officer_id', $id)->where('status', 'assigned')->count(),
+                'resolved' => DB::table('advisories')->where('officer_id', $id)->where('status', 'resolved')->count()],
+            'vendor' => ['low' => DB::table('products')->where('vendor_id', $id)->where('stock', '<=', 5)->where('available', true)->count()],
+            'admin' => User::query()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status')->all(),
+            default => [],
+        };
+
+        return compact('counts', 'recent', 'unread', 'sales', 'attention');
+    }
+
+    public function system(Request $request)
+    {
+        $this->allow($request, 'admin');
+        $postgres = null;
+        $weather = null;
+        try {
+            $postgres = DB::connection()->getDriverName() === 'pgsql' && (int) DB::scalar('select 1') === 1;
+            $weather = Cache::get('weather:last-success-at');
+        } catch (\Throwable $failure) {
+            report($failure);
+        }
+
+        return ['api_at' => now()->toIso8601String(), 'postgres' => $postgres, 'weather_at' => $weather];
+    }
+
+    public function users(Request $request)
+    {
+        $this->allow($request, 'admin');
+        $query = User::query()->latest('id');
+        $filters = $request->validate(['q' => 'nullable|string|max:100', 'status' => 'nullable|in:active,pending,rejected,suspended']);
+        if (! empty($filters['q'])) {
+            $search = '%'.$filters['q'].'%';
+            $query->where(fn ($scope) => $scope->where('name', 'ilike', $search)->orWhere('email', 'ilike', $search));
+        }
+        if (! empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+        if ($role = $request->query('role')) {
+            abort_unless(is_string($role) && in_array($role, Accounts::ROLES, true), 422);
+            $query->where('role', $role);
+        }
+
+        return $query->paginate(25, Accounts::FIELDS);
+    }
+
+    public function userStatus(Request $request, int $user)
+    {
+        $admin = $this->allow($request, 'admin');
+        $status = $request->validate(['status' => 'required|in:active,rejected,suspended'])['status'];
+
+        return DB::transaction(function () use ($admin, $user, $status) {
+            $record = User::query()->lockForUpdate()->findOrFail($user);
+            abort_if($record->role === 'admin', 403);
+            $next = ['pending' => ['active', 'rejected'], 'active' => ['suspended'], 'suspended' => ['active'], 'rejected' => ['active']];
+            abort_unless(in_array($status, $next[$record->status] ?? [], true), 409);
+            $record->forceFill(['status' => $status])->save();
+            if ($status === 'suspended') {
+                DB::table('sessions')->where('user_id', $user)->delete();
+            }
+            $this->activity($admin, 'account.'.$status, $user);
+
+            return $record->only(Accounts::FIELDS);
+        });
+    }
+
+    public function notices(Request $request)
+    {
+        $query = DB::table('notices')->where('user_id', $this->allow($request, ...Accounts::ROLES));
+        $unread = (clone $query)->whereNull('read_at')->count();
+        if ($request->query('status') === 'unread') {
+            $query->whereNull('read_at');
+        }
+
+        return $query->latest('id')->paginate(25)->toArray() + ['unread' => $unread];
+    }
+
+    public function read(Request $request, int $notice)
+    {
+        $id = $this->allow($request, ...Accounts::ROLES);
+        $row = $this->row('notices', $notice);
+        abort_unless($row->user_id === $id, 403);
+        DB::table('notices')->where('id', $notice)->whereNull('read_at')->update(['read_at' => now()]);
+
+        return response()->json($this->row('notices', $notice));
+    }
+
+    public function history(Request $request)
+    {
+        $this->allow($request, 'admin');
+
+        return DB::table('activity')->join('users', 'users.id', '=', 'activity.user_id')
+            ->select('activity.*', 'users.name as actor_name')->latest('activity.id')->paginate(25);
+    }
+
+    public function prices()
+    {
+        return DB::table('market_prices')->orderByDesc('observed_on')->orderByDesc('id')->paginate(25);
+    }
+
+    public function price(Request $request, ?int $price = null)
+    {
+        $id = $this->allow($request, 'admin');
+        $data = $request->validate([
+            'product' => 'required|string|max:100', 'market' => 'required|string|max:120',
+            'unit' => 'required|string|max:30', 'source' => 'required|string|max:255',
+            'observed_on' => 'required|date_format:Y-m-d',
+            'price' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
+            'is_demo' => 'required|boolean',
+        ]);
+
+        return DB::transaction(function () use ($price, $data, $id) {
+            if ($price !== null) {
+                $this->row('market_prices', $price, true);
+            }
+            $record = $price === null ? $this->create('market_prices', $data) : $this->update('market_prices', $price, $data);
+            $this->activity($id, 'market_price.saved', $record->id);
+
+            return response()->json($record, $price === null ? 201 : 200);
+        });
+    }
+
+    public function weather(Request $request)
+    {
+        $area = $request->validate(['area' => 'required|in:'.implode(',', array_keys(self::AREAS))])['area'];
+        [$lat, $lng] = self::AREAS[$area];
+        try {
+            $client = Http::connectTimeout(4)->timeout(8);
+            if (PHP_OS_FAMILY === 'Windows' && defined('CURLSSLOPT_NATIVE_CA')) {
+                $client->withOptions(['curl' => [CURLOPT_SSL_OPTIONS => CURLSSLOPT_NATIVE_CA]]);
+            }
+            $forecast = $client->get('https://api.open-meteo.com/v1/forecast', [
+                'latitude' => $lat, 'longitude' => $lng, 'current' => 'temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m',
+                'timezone' => 'Asia/Dhaka',
+            ])->throw()->json();
+        } catch (HttpClientException) {
+            abort(503);
+        }
+        abort_unless(isset($forecast['current'], $forecast['current_units']), 503);
+        $retrieved = now('Asia/Dhaka')->toIso8601String();
+        try {
+            Cache::forever('weather:last-success-at', $retrieved);
+        } catch (\Throwable $failure) {
+            report($failure);
+        }
+
+        return [
+            'area' => $area, 'source' => 'Open-Meteo', 'timezone' => 'Asia/Dhaka',
+            'retrieved_at' => $retrieved,
+            'current' => $forecast['current'], 'units' => $forecast['current_units'],
+        ];
+    }
+}

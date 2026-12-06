@@ -1,0 +1,12 @@
+.tools/
+.tools-cache/
+node_modules/
+.next/
+/frontend/out/
+.env*
+!.env.example
+*.log
+next-env.d.ts
+*.tsbuildinfo
+auth.json
+/backend/database/*.sqlite*

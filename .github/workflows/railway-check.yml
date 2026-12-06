@@ -1,0 +1,58 @@
+name: Railway deployment check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  production-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build the Railway image
+        run: docker build --tag agriculms-ci .
+
+      - name: Migrate PostgreSQL and check the running application
+        shell: bash
+        run: |
+          database_password=$(openssl rand -hex 16)
+          export DB_URL="postgresql://postgres:${database_password}@agriculms-db:5432/postgres"
+          export APP_KEY="base64:$(openssl rand -base64 32)"
+          # The stock PostgreSQL image in CI serves the isolated Docker network over TCP.
+          export DB_SSLMODE=disable
+
+          docker network create agriculms-ci
+          docker run -d --name agriculms-db --network agriculms-ci \
+            --env "POSTGRES_PASSWORD=$database_password" postgres:18-alpine
+          timeout 60s bash -c 'until docker exec agriculms-db pg_isready -h 127.0.0.1 -U postgres; do sleep 2; done'
+
+          docker run --rm --network agriculms-ci --env APP_KEY --env DB_URL --env DB_SSLMODE \
+            agriculms-ci php artisan migrate --force --no-interaction
+          docker run -d --name agriculms-web --network agriculms-ci \
+            --publish 127.0.0.1:18080:8080 --env APP_KEY --env DB_URL --env DB_SSLMODE agriculms-ci
+
+          origin=http://127.0.0.1:18080
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 2 "$origin/up" | jq -e '.status == "up"'
+          for path in / '/account?mode=register' /updates /account/__next.account.__PAGE__.txt; do
+            curl -fsS "$origin$path" --output /dev/null
+          done
+          curl -fsS "$origin/api/prices" | jq -e '.data | type == "array"'
+
+          cookie_headers="$RUNNER_TEMP/agriculms-cookies.txt"
+          curl -fsS --dump-header "$cookie_headers" "$origin/sanctum/csrf-cookie" --output /dev/null
+          grep -Eiq '^set-cookie: agriculms_session=.*; secure(;|[[:space:]]*$)' "$cookie_headers"
+          test "$(curl -sS --output /dev/null --write-out '%{http_code}' --header 'Accept: application/json' "$origin/api/me")" = 401
+
+      - name: Show container logs on failure
+        if: failure()
+        run: |
+          docker logs agriculms-db || true
+          docker logs agriculms-web || true

@@ -1,0 +1,140 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class Marketplace extends Records
+{
+    public function products(Request $request)
+    {
+        $id = $this->allow($request, 'farmer', 'vendor');
+        $query = DB::table('products')->latest('id');
+        $request->user()->role === 'vendor'
+            ? $query->where('vendor_id', $id)
+            : $query->where('available', true)->whereIn('vendor_id', DB::table('users')->where('status', 'active')->select('id'));
+        if ($request->user()->role === 'vendor' && $request->query('status') === 'low') {
+            $query->where('available', true)->where('stock', '<=', 5);
+        }
+        if ($search = trim($request->string('q')->limit(100, '')->toString())) {
+            $query->where(fn ($q) => $q->where('name', 'ilike', '%'.$search.'%')->orWhere('category', 'ilike', '%'.$search.'%'));
+        }
+
+        return $query->paginate(25);
+    }
+
+    public function product(Request $request, ?int $product = null)
+    {
+        $id = $this->allow($request, 'vendor');
+        $data = $request->validate([
+            'name' => 'required|string|max:160', 'category' => 'required|string|max:80',
+            'description' => 'required|string|max:2000', 'unit' => 'required|string|max:30',
+            'price' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
+            'stock' => 'required|integer|min:0|max:1000000000', 'available' => 'required|boolean',
+        ]);
+        if ($product === null) {
+            return response()->json($this->create('products', $data + ['vendor_id' => $id, 'is_demo' => $request->user()->is_demo]), 201);
+        }
+
+        return DB::transaction(function () use ($product, $id, $data, $request) {
+            $record = $this->row('products', $product, true);
+            abort_unless($record->vendor_id === $id, 403);
+            $expected = $request->validate(['expected_stock' => 'required|integer|min:0'])['expected_stock'];
+            abort_unless($record->stock === (int) $expected, 409);
+
+            return response()->json($this->update('products', $product, $data));
+        });
+    }
+
+    public function orders(Request $request)
+    {
+        $id = $this->allow($request, 'farmer', 'vendor');
+
+        $query = DB::table('orders')->where($request->user()->role.'_id', $id)
+            ->selectRaw('orders.*, (price * quantity)::text AS total');
+        $filters = $request->validate(['status' => 'nullable|in:placed,accepted,processing,delivered,cancelled', 'q' => 'nullable|string|max:100']);
+        if (! empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+        if (! empty($filters['q'])) {
+            $query->where('product_name', 'ilike', '%'.$filters['q'].'%');
+        }
+
+        return $query->latest('id')->paginate(25);
+    }
+
+    public function order(Request $request, int $order)
+    {
+        $id = $this->allow($request, 'farmer', 'vendor');
+        $row = $this->row('orders', $order);
+        $owner = $request->user()->role.'_id';
+        abort_unless($id === $row->$owner, 403);
+
+        $row->total = DB::table('orders')->where('id', $order)->selectRaw('(price * quantity)::text AS total')->value('total');
+
+        return response()->json($row);
+    }
+
+    public function place(Request $request)
+    {
+        $id = $this->allow($request, 'farmer');
+        $data = $request->validate([
+            'product_id' => 'required|integer|min:1', 'quantity' => 'required|integer|min:1|max:1000000',
+            'price' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99', 'submission' => 'required|uuid',
+        ]);
+
+        return DB::transaction(function () use ($id, $data) {
+            DB::table('users')->where('id', $id)->lockForUpdate()->first();
+            $existing = DB::table('orders')->where('farmer_id', $id)->where('submission', $data['submission'])->first();
+            if ($existing) {
+                abort_unless($existing->product_id === (int) $data['product_id']
+                    && $existing->quantity === (int) $data['quantity']
+                    && (float) $existing->price === (float) $data['price'], 409);
+
+                return response()->json($existing);
+            }
+            $product = $this->row('products', $data['product_id'], true);
+            abort_unless($product->available && $product->stock >= $data['quantity']
+                && (float) $product->price === (float) $data['price']
+                && $this->row('users', $product->vendor_id)->status === 'active', 409);
+            DB::table('products')->where('id', $product->id)->decrement('stock', $data['quantity'], ['updated_at' => now()]);
+            $order = $this->create('orders', [
+                'farmer_id' => $id, 'vendor_id' => $product->vendor_id, 'product_id' => $product->id,
+                'product_name' => $product->name, 'quantity' => $data['quantity'], 'price' => $product->price,
+                'unit' => $product->unit, 'submission' => $data['submission'],
+            ]);
+            $this->activity($id, 'order.placed', $order->id);
+
+            return response()->json($order, 201);
+        });
+    }
+
+    public function transition(Request $request, int $order)
+    {
+        $id = $this->allow($request, 'farmer', 'vendor');
+        $role = $request->user()->role;
+        $status = $request->validate(['status' => 'required|in:accepted,processing,delivered,cancelled'])['status'];
+
+        return DB::transaction(function () use ($order, $id, $role, $status) {
+            $row = $this->row('orders', $order, true);
+            $owner = $role.'_id';
+            abort_unless($id === $row->$owner, 403);
+            $next = $role === 'farmer' ? ['placed' => ['cancelled']] : [
+                'placed' => ['accepted', 'cancelled'], 'accepted' => ['processing', 'cancelled'],
+                'processing' => ['delivered', 'cancelled'],
+            ];
+            if ($row->status === $status) {
+                return response()->json($row);
+            }
+            abort_unless(in_array($status, $next[$row->status] ?? [], true), 409);
+            if ($status === 'cancelled') {
+                DB::table('products')->where('id', $row->product_id)->increment('stock', $row->quantity, ['updated_at' => now()]);
+            }
+            $this->notice($row->farmer_id, 'order', $order);
+            $this->activity($id, 'order.'.$status, $order);
+
+            return response()->json($this->update('orders', $order, ['status' => $status]));
+        });
+    }
+}

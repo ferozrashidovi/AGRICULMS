@@ -1,0 +1,333 @@
+import { chromium, expect } from "../../.tools/browser-qa/node_modules/@playwright/test/index.mjs";
+import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { mkdir } from "node:fs/promises";
+
+const baseURL = "http://127.0.0.1:3100";
+const password = randomUUID();
+const tag = randomUUID().slice(0, 7);
+const roles = { farmer:"কৃষক", officer:"কৃষি কর্মকর্তা", vendor:"বিক্রেতা", company:"ক্রয়কারী প্রতিষ্ঠান", admin:"প্রশাসক" };
+const fixture = `<?php
+require 'backend/vendor/autoload.php';
+$app = require 'backend/bootstrap/app.php';
+$app->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap();
+if (Illuminate\\Support\\Facades\\DB::connection()->getDatabaseName() !== 'agriculms_test') exit(2);
+foreach (json_decode(getenv('BROWSER_FIXTURES'), true) as $fixture) {
+    (new App\\Models\\User)->forceFill($fixture)->save();
+}`;
+const profiles = [
+  { name:"desktop", viewport:{width:1440,height:900} },
+  { name:"phone", viewport:{width:390,height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:2 },
+  { name:"mobile", viewport:{width:320,height:740}, isMobile:true, hasTouch:true, deviceScaleFactor:2 },
+];
+const captures = process.env.AGRICULMS_CAPTURE_DIR;
+if (captures) await mkdir(captures, { recursive:true });
+async function capture(page, filename) {
+  if (!captures) return;
+  await page.evaluate(() => document.fonts.ready.then(() => window.scrollTo(0,0)));
+  await page.screenshot({path:`${captures}/${filename}.png`,animations:"disabled",style:"nextjs-portal { display:none; }"});
+}
+execFileSync(".tools/php/php.exe", [], { input: fixture, env: {
+  ...process.env, DB_DATABASE:"agriculms_test",
+  BROWSER_FIXTURES: JSON.stringify(profiles.flatMap(({name}) => Object.entries(roles).map(([role,label]) => ({
+    name:label, email:`${role}-${name}-${tag}@agriculms.test`, password, role, status:"active", is_demo:true,
+  })).concat({name:"অনুমোদনের পরীক্ষা", email:`pending-${name}-${tag}@agriculms.test`, password, role:"officer", status:"pending", is_demo:true}))),
+}});
+const browser = await chromium.launch(process.env.BROWSER_CHANNEL ? {channel:process.env.BROWSER_CHANNEL} : {});
+const exact = (name) => ({ name, exact:true });
+const menu = (p) => p.getByRole("navigation", exact("ড্যাশবোর্ড মেনু"));
+async function openMenu(page) {
+  const toggle=page.getByRole("button",{name:"মেনু",exact:true});
+  if (await toggle.isVisible()) await toggle.click();
+}
+const action = (p,name) => p.getByRole("button", exact(name));
+const article = (p,text) => p.getByRole("article").filter({has:p.getByRole("heading",exact(text))});
+const fill = async (scope, data) => {
+  for (const [name,value] of Object.entries(data)) await scope.locator(`[name="${name}"]`).fill(value);
+};
+async function layout(page) {
+  await expect.poll(() => page.evaluate(() => ({
+    overflow:document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    clipped:[...document.querySelectorAll("main h1, main h2, main h3, nav a, main button, main label")]
+      .filter(el => el.getClientRects().length && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline")
+      .map(el => el.textContent?.trim()).slice(0,6),
+  }))).toEqual({overflow:0,clipped:[]});
+}
+async function go(p,name) {
+  await openMenu(p);
+  const link=menu(p).getByRole("link",exact(name));
+  const href=await link.getAttribute("href");
+  await link.click();
+  await expect(p).toHaveURL(new URL(href,baseURL).href);
+  await expect(p.locator("nav a[aria-current='page']")).toHaveAttribute("href",href);
+  await expect(p.getByRole("heading",exact(name))).toBeVisible();
+  await layout(p);
+}
+async function login(p,email) {
+  await p.goto("/account");
+  await fill(p,{email,password});
+  await action(p,"লগইন করুন").click();
+  await expect(p.getByRole("heading",exact("আমার ড্যাশবোর্ড"))).toBeVisible();
+}
+async function newRecord(p,data,retry = false) {
+  const panel=p.locator("details").filter({hasText:/নতুন রেকর্ড|পণ্য যোগ করুন|ফসলের তালিকা দিন/});
+  if (!await panel.evaluate(element => element.open)) await panel.locator("summary").click();
+  await expect(panel).toHaveAttribute("open", "");
+  await fill(panel,data);
+  await layout(p);
+  await action(panel,"সংরক্ষণ করুন").click();
+  if (retry) {
+    await expect(panel.getByRole("alert")).toBeVisible();
+    await expect(panel.locator('[name="title"]')).toHaveValue(data.title);
+    await action(panel,"সংরক্ষণ করুন").click();
+  }
+  await expect(p.getByText("পরিবর্তন সংরক্ষিত হয়েছে।")).toBeVisible();
+}
+function recordLink(scope) { return scope.getByRole("link",exact("বিস্তারিত")); }
+async function logout(p) {
+  await action(p,"লগআউট").click();
+  await expect(action(p,"লগইন করুন")).toBeVisible();
+  await expect(menu(p)).toHaveCount(0);
+  await p.reload();
+  await expect(action(p,"লগইন করুন")).toBeVisible();
+}
+
+try {
+for (const {name,...options} of profiles) {
+  const contextFor = async () => {
+    const ctx=await browser.newContext({...options,baseURL,locale:"bn-BD"});
+    const page=await ctx.newPage();
+    page.setDefaultTimeout(12_000);
+    return page;
+  };
+  let stage="home";
+  const opened=[];
+  const open=async () => { const p=await contextFor(); opened.push(p); return p; };
+  try {
+    const home=await open();
+    await home.goto("/");
+    if (name === "desktop") await capture(home,"01-homepage");
+    await openMenu(home);
+    await expect(home.getByRole("link",exact("লগইন"))).toBeVisible();
+    if (name !== "desktop") {
+      await home.keyboard.press("Escape");
+      await expect(home.getByRole("button",exact("মেনু"))).toBeFocused();
+      await expect(home.getByRole("link",exact("লগইন"))).toHaveCount(0);
+    }
+    await layout(home);
+    const pages={};
+    stage="five role login and menus";
+    for (const [role,label] of Object.entries(roles)) {
+      const page=pages[role]=await open();
+      await login(page,`${role}-${name}-${tag}@agriculms.test`);
+      await expect(page.getByText(label+" · সক্রিয়",exact(label+" · সক্রিয়"))).toBeVisible();
+      if (name === "desktop") {
+        await expect(page.getByRole("heading",exact("সাম্প্রতিক রেকর্ড"))).toBeVisible();
+        await capture(page,({farmer:"02-farmer",officer:"03-officer",vendor:"04-vendor",company:"05-company",admin:"06-admin"})[role]);
+      }
+      await openMenu(page);
+      await expect(menu(page)).toBeVisible();
+      await layout(page);
+    }
+    const {farmer,officer,vendor,company,admin}=pages;
+    await expect(vendor.getByRole("heading",exact("বিক্রির হিসাব"))).toBeVisible();
+    await expect(company.getByRole("link",exact("ফসল খুঁজুন"))).toBeVisible();
+    await officer.getByRole("link",exact("নতুন আবেদন")).click();
+    await expect(officer.locator('select[name="status"]')).toHaveValue("open");
+    await action(officer,"ফিল্টার সরান").click();
+    await expect(officer.locator('select[name="status"]')).toHaveValue("");
+    await farmer.getByRole("link",exact("পরামর্শ চাইুন")).click();
+    await expect(farmer.locator('details[open] [name="crop"]')).toBeVisible();
+    const suffix=`${name}-${tag}`;
+    stage="advisory and notice";
+    const topic="আমন ধানের পাতা হলুদ হয়ে যাচ্ছে এবং কয়েক দিনের মধ্যে পুরো জমিতে ছড়িয়ে পড়ছে "+suffix;
+    const answer="পরামর্শ পরীক্ষার উত্তর "+suffix;
+    await go(farmer,"কৃষি পরামর্শ");
+    let lostResponse = false;
+    if (name === "desktop") await farmer.route("http://127.0.0.1:8100/api/advisories", async (route) => {
+      if (route.request().method() !== "POST" || lostResponse) return route.continue();
+      lostResponse = true;
+      const response = await route.fetch();
+      if (response.status() !== 201) return route.fulfill({response});
+      await route.fulfill({status:503,json:{message:"Response lost in transit"},headers:{
+        "Access-Control-Allow-Origin":baseURL,"Access-Control-Allow-Credentials":"true",
+      }});
+    });
+    await newRecord(farmer,{crop:"আমন ধান",area:"নারায়ণগঞ্জ",title:topic,description:"জমির কয়েকটি ধান গাছের পাতায় হলুদ দাগ দেখা যাচ্ছে।"},name === "desktop");
+    await expect(article(farmer,topic)).toBeVisible();
+    await expect(article(farmer,topic)).toHaveCount(1);
+    await go(officer,"কৃষি পরামর্শ");
+    await recordLink(article(officer,topic)).click();
+    await action(officer,"দায়িত্ব নিন").click();
+    await fill(officer,{message:answer});
+    await officer.locator('[name="resolve"]').check();
+    await action(officer,"উত্তর পাঠান").click();
+    await expect(officer.getByText(answer,{exact:true})).toBeVisible();
+    await go(farmer,"নোটিফিকেশন");
+    await article(farmer,"পরামর্শের উত্তর").getByRole("link",exact("রেকর্ড খুলুন")).click();
+    await expect(farmer).toHaveURL(/section=advisories&record=\d+/);
+    await expect(article(farmer,topic).getByText(answer,{exact:true})).toBeVisible();
+    await layout(farmer);
+    console.log(name+": advisory and notification passed");
+
+    stage="marketplace order";
+    const product="পরীক্ষার কোদাল "+suffix;
+    await go(vendor,"কৃষি উপকরণ");
+    await newRecord(vendor,{name:product,category:"যন্ত্রপাতি",description:"ডেমো পণ্য",unit:"টি",price:"50.25",stock:"5"});
+    await expect(article(vendor,product)).toContainText("মজুত · ৫");
+    await go(farmer,"কৃষি উপকরণ");
+    const item=article(farmer,product);
+    await item.getByLabel("পরিমাণ",{exact:true}).fill("2");
+    await expect(item.getByText("মোট দাম ৳১০০.৫০",{exact:true})).toBeVisible();
+    await action(item,"অর্ডার দিন").click();
+    await expect(farmer.getByText("পরিবর্তন সংরক্ষিত হয়েছে।")).toBeVisible();
+    await go(vendor,"অর্ডার");
+    await action(article(vendor,product),"গৃহীত").click();
+    await expect(article(vendor,product).getByText("গৃহীত",{exact:true})).toBeVisible();
+    await go(farmer,"অর্ডার");
+    await recordLink(article(farmer,product)).click();
+    await expect(article(farmer,product).getByText("গৃহীত",{exact:true})).toBeVisible();
+    await layout(farmer);
+    console.log(name+": product, purchase and status passed");
+
+    stage="crop enquiry";
+    const crop="লাউ "+suffix, reply="ফসলের পরীক্ষামূলক উত্তর "+suffix;
+    await go(farmer,"ফসলের তালিকা");
+    await newRecord(farmer,{crop,quantity:"40",unit:"কেজি",district:"নারায়ণগঞ্জ",upazila:"সোনারগাঁ",price:"32",available_on:"2026-12-25"});
+    await go(company,"ফসলের তালিকা");
+    await fill(company,{crop});
+    await action(company,"খুঁজুন").click();
+    await expect(article(company,crop)).toBeVisible();
+    await recordLink(article(company,crop)).click();
+    await expect(company).toHaveURL(/section=listings&record=\d+/);
+    const listing=article(company,crop);
+    await listing.locator("summary").click();
+    await fill(listing,{quantity:"7",message:"সাত কেজি নেওয়ার আগ্রহ আছে।"});
+    await action(listing,"আগ্রহ পাঠান").click();
+    await expect(company.getByText("পরিবর্তন সংরক্ষিত হয়েছে।")).toBeVisible();
+    await go(farmer,"ক্রয়ের আগ্রহ");
+    await recordLink(article(farmer,crop)).click();
+    await fill(farmer,{reply});
+    await action(farmer,"উত্তর পাঠান").click();
+    await expect(article(farmer,crop)).toContainText(reply);
+    await go(company,"ক্রয়ের আগ্রহ");
+    await recordLink(article(company,crop)).click();
+    await expect(article(company,crop)).toContainText(reply);
+    await go(farmer,"ফসলের তালিকা");
+    await expect(article(farmer,crop)).toContainText("পরিমাণ · ৪০.০০ / কেজি");
+    console.log(name+": enquiry, response and unchanged quantity passed");
+
+    stage="admin approval and quote";
+    const pending=await open();
+    const email=`pending-${name}-${tag}@agriculms.test`;
+    await login(pending,email);
+    await expect(pending.getByText("কৃষি কর্মকর্তা · অনুমোদনের অপেক্ষায়")).toBeVisible();
+    await expect(menu(pending)).toHaveCount(0);
+    await go(admin,"ব্যবহারকারী");
+    const application=admin.getByRole("article").filter({hasText:email});
+    admin.once("dialog",dialog=>dialog.accept());
+    await action(application,"অনুমোদন দিন").click();
+    await expect(application.getByText("সক্রিয়",{exact:true})).toBeVisible();
+    await pending.reload();
+    await expect(pending.getByText("কৃষি কর্মকর্তা · সক্রিয়",{exact:true})).toBeVisible();
+    await openMenu(pending);
+    await expect(menu(pending).getByRole("link",exact("কৃষি পরামর্শ"))).toBeVisible();
+    await go(pending,"কৃষি পরামর্শ");
+    await go(admin,"কার্যক্রম");
+    await expect(admin.getByRole("heading",exact("অ্যাকাউন্ট সক্রিয় করা হয়েছে")).first()).toBeVisible();
+    await go(admin,"সিস্টেমের অবস্থা");
+    await expect(admin.getByText("PostgreSQL · সংযোগ পরীক্ষা সফল",{exact:true})).toBeVisible();
+    await admin.route("http://127.0.0.1:8100/api/admin/system", route => route.fulfill({status:503,json:{message:"Unavailable"},headers:{
+      "Access-Control-Allow-Origin":baseURL,"Access-Control-Allow-Credentials":"true",
+    }}));
+    await action(admin,"আবার যাচাই করুন").click();
+    await expect(admin.getByText("সংযোগ পাওয়া যাচ্ছে না",{exact:true})).toBeVisible();
+    await expect(admin.getByText("PostgreSQL · যাচাই করা যায়নি",{exact:true})).toBeVisible();
+    await admin.unroute("http://127.0.0.1:8100/api/admin/system");
+    await go(admin,"বাজারদর");
+    const quote="পরীক্ষার আলু "+suffix, source="ডেমো উৎস "+suffix;
+    const quotePanel=admin.locator("details").filter({hasText:"নতুন রেকর্ড"});
+    await quotePanel.locator("summary").click();
+    await fill(quotePanel,{product:quote,market:"নারায়ণগঞ্জ",unit:"কেজি",price:"28.50",observed_on:"2026-12-05",source});
+    await quotePanel.locator('[name="is_demo"]').check();
+    await action(quotePanel,"সংরক্ষণ করুন").click();
+    await expect(article(admin,quote)).toContainText(source);
+    await home.goto("/updates");
+    const publicQuote=article(home,quote);
+    await expect(publicQuote).toContainText(source);
+    await expect(publicQuote.locator("time")).toHaveAttribute("datetime","2026-12-05");
+    await expect(publicQuote).toContainText("ডেমো দাম");
+    await layout(home);
+    console.log(name+": admin approval and public demo market price passed");
+
+    stage="live weather and 503";
+    await home.getByLabel("এলাকা বাছুন").selectOption("narayanganj");
+    await action(home,"আবহাওয়া দেখুন").click();
+    await expect(article(home,"নারায়ণগঞ্জ")).toContainText("Open-Meteo",{timeout:16_000});
+    await expect(article(home,"নারায়ণগঞ্জ")).toContainText(/সংগ্রহের সময়.+Asia\/Dhaka/);
+    await layout(home);
+    await home.route("http://127.0.0.1:8100/api/weather?*", route => route.fulfill({status:503,json:{message:"Unavailable"},headers:{"Access-Control-Allow-Origin":baseURL,"Access-Control-Allow-Credentials":"true"}}));
+    await home.getByLabel("এলাকা বাছুন").selectOption("dhaka");
+    await action(home,"আবহাওয়া দেখুন").click();
+    await expect(home.getByRole("main").getByRole("alert", { name: "" }).filter({
+      hasText: "আবহাওয়ার তথ্য পাওয়া যায়নি। কিছুক্ষণ পরে আবার চেষ্টা করুন।",
+    })).toBeVisible();
+    await expect(article(home,"নারায়ণগঞ্জ")).toHaveCount(0);
+    await layout(home);
+    console.log(name+": live weather and simulated service unavailable passed");
+
+    if (name === "desktop") {
+      stage="registration, language, profile and expired session";
+      const registered=await open();
+      const email=`signup-${tag}@agriculms.test`;
+      await registered.goto("/account?mode=register");
+      await fill(registered,{name:"পরীক্ষার কৃষক",email,password});
+      await registered.getByLabel("ভাষা").selectOption("en");
+      await expect(registered.locator('[name="name"]')).toHaveValue("পরীক্ষার কৃষক");
+      await expect(registered.locator('[name="role"] option[value="admin"]')).toHaveCount(0);
+      await action(registered,"Create account").click();
+      await expect(registered.getByText("Farmer · Active",{exact:true})).toBeVisible();
+      await registered.getByLabel("Language").selectOption("bn");
+      await menu(registered).getByRole("link",exact("প্রোফাইল")).click();
+      await fill(registered,{name:"পরিবর্তিত পরীক্ষার নাম"});
+      await action(registered,"প্রোফাইল সংরক্ষণ করুন").click();
+      await expect(registered.getByText("প্রোফাইল সংরক্ষিত হয়েছে।")).toBeVisible();
+      await registered.reload();
+      await expect(registered.locator('[name="name"]')).toHaveValue("পরিবর্তিত পরীক্ষার নাম");
+      const expire=fixture.slice(0,fixture.indexOf("foreach")) + `
+        $id = App\\Models\\User::where('email', getenv('BROWSER_TEST_EMAIL'))->value('id');
+        $changed = Illuminate\\Support\\Facades\\DB::table('sessions')->where('user_id', $id)->update(['last_activity' => 1]);
+        if (!$changed) exit(3);
+      `;
+      execFileSync(".tools/php/php.exe", [], {input:expire,env:{...process.env,DB_DATABASE:"agriculms_test",BROWSER_TEST_EMAIL:email}});
+      await menu(registered).getByRole("link",exact("সারাংশ")).click();
+      await expect(registered.getByText("সেশন শেষ হয়েছে। আবার লগইন করুন।")).toBeVisible();
+      await expect(action(registered,"লগইন করুন")).toBeVisible();
+      await registered.goto("/");
+      await registered.getByRole("link",exact("পরামর্শ চান")).click();
+      await fill(registered,{email,password});
+      await action(registered,"লগইন করুন").click();
+      await expect(registered.locator('details[open] [name="crop"]')).toBeVisible();
+      console.log(name+": registration, language, profile and expired session passed");
+    }
+
+    if (name === "desktop" && captures) {
+      for (const [role, filename] of Object.entries({farmer:"02-farmer",officer:"03-officer",vendor:"04-vendor",company:"05-company",admin:"06-admin"})) {
+        await go(pages[role],"সারাংশ");
+        await expect(pages[role].getByRole("heading",exact("সাম্প্রতিক রেকর্ড"))).toBeVisible();
+        await capture(pages[role],filename);
+      }
+    }
+    stage="five role logout";
+    for (const page of Object.values(pages)) await logout(page);
+    console.log(name+": five role login/menu/logout and viewport layout passed");
+  } catch (error) {
+    console.error(name+" failed during "+stage);
+    let i=0;
+    for (const page of opened) await page.screenshot({path:`.tools/browser-qa/${name}-failure-${++i}.png`,fullPage:true}).catch(()=>{});
+    throw error;
+  } finally {
+    for (const page of opened) await page.context().close();
+  }
+}
+} finally { await browser.close(); }
