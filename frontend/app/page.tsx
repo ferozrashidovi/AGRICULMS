@@ -95,8 +95,8 @@ export default function Home() {
             <AreaPicker area={area} language={language} onChange={setArea} />
           </div>
           <div className="farm-information-grid">
-            <WeatherPanel key={area} area={area} language={language} compact />
-            <MarketPrices key={area} area={area} crop={crop} onCropChange={setCrop} language={language} compact />
+            <WeatherPanel key={`weather-${area}`} area={area} language={language} compact />
+            <MarketPrices key={`prices-${area}`} area={area} crop={crop} onCropChange={setCrop} language={language} compact />
           </div>
           <Link className="card-link inline-flex" href={updates}>{t("সব বাজারদর দেখুন", "See all market prices")}</Link>
         </section>

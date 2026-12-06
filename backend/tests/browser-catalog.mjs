@@ -73,9 +73,12 @@ async function publicChecks(page) {
   await page.getByLabel("Language").selectOption("bn");
   await expect(region(page, "প্রকাশিত বাজারদর")).toContainText("পেঁয়াজ");
   await expect(region(page, "প্রকাশিত বাজারদর")).toContainText("৭২.০০");
+  await page.getByLabel("এলাকা বাছুন").selectOption("chattogram");
+  await page.getByLabel("এলাকা বাছুন").selectOption("narayanganj");
   await page.getByLabel("এলাকা বাছুন").selectOption("khulna");
   await expect(region(page, "প্রকাশিত বাজারদর")).toContainText("৬৮.০০");
-  await expect(region(page, "এলাকার আবহাওয়া").filter({ hasText: "খুলনা" })).toBeVisible();
+  await expect(region(page, "এলাকার আবহাওয়া")).toHaveCount(1);
+  await expect(region(page, "এলাকার আবহাওয়া")).toContainText("খুলনা");
   await link(page, "সব বাজারদর দেখুন").click();
   await expect(page).toHaveURL(/\/updates\?area=khulna&crop=onion/);
   await expect(page.getByLabel("ফসল বাছাই করুন")).toHaveValue("onion");
