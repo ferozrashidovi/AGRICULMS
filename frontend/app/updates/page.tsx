@@ -6,10 +6,12 @@ import { Suspense, useState } from "react";
 import { selectedArea, type Area } from "../farm-data";
 import { AreaPicker, MarketPrices, WeatherPanel } from "../farm-updates";
 import { useLanguage } from "../use-language";
+import { catalogCrop, type CropKey } from "../public-catalog";
 
-function AreaUpdates({ initialArea }: { initialArea: Area }) {
+function AreaUpdates({ initialArea, initialCrop }: { initialArea: Area; initialCrop: CropKey | "" }) {
   const [language, setLanguage] = useLanguage();
   const [area, setArea] = useState(initialArea);
+  const [crop, setCrop] = useState<CropKey | "">(initialCrop);
   const t = (bn: string, en: string) => language === "bn" ? bn : en;
 
   return <main className="wrap min-h-screen py-8" lang={language}>
@@ -23,14 +25,16 @@ function AreaUpdates({ initialArea }: { initialArea: Area }) {
     <div className="mb-5 flex"><AreaPicker area={area} language={language} onChange={setArea} /></div>
     <div className="farm-information-grid">
       <WeatherPanel key={`weather-${area}`} area={area} language={language} />
-      <MarketPrices key={`prices-${area}`} area={area} language={language} />
+      <MarketPrices key={`prices-${area}`} area={area} crop={crop} onCropChange={setCrop} language={language} />
     </div>
   </main>;
 }
 
 function LinkedAreaUpdates() {
-  const area = selectedArea(useSearchParams().get("area"));
-  return <AreaUpdates key={area} initialArea={area} />;
+  const params = useSearchParams();
+  const area = selectedArea(params.get("area"));
+  const crop = catalogCrop(params.get("crop"));
+  return <AreaUpdates key={area + crop} initialArea={area} initialCrop={crop} />;
 }
 
 export default function Updates() {

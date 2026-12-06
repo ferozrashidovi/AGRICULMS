@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\PublicCatalog;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class CropMarket extends Records
@@ -12,23 +14,45 @@ class CropMarket extends Records
     private function publishableListings(): Builder
     {
         return DB::table('crop_listings')->where('status', 'open')
-            ->whereIn('farmer_id', DB::table('users')->where('status', 'active')->select('id'));
+            ->whereIn('farmer_id', PublicCatalog::visibleOwners('farmer'));
     }
 
     private function publicCropQuery(): Builder
     {
-        return $this->publishableListings()->where('is_demo', false)
-            ->select(['id', 'crop', 'district', 'upazila', 'quantity', 'unit', 'price', 'available_on']);
+        return PublicCatalog::publicSamples($this->publishableListings())
+            ->select(['id', 'crop', 'crop_key', 'district', 'upazila', 'quantity', 'unit', 'price', 'available_on', 'is_demo']);
     }
 
-    public function publicListings()
+    public function publicListings(Request $request)
     {
-        return $this->publicCropQuery()->latest('id')->paginate(12);
+        $filters = $request->validate([
+            'crop' => 'nullable|string|max:100', 'district' => 'nullable|string|max:80',
+            'limit' => 'sometimes|integer|min:1|max:12', 'sort' => 'sometimes|in:recent',
+        ]);
+        $query = $this->publicCropQuery();
+        if ($crop = $filters['crop'] ?? null) {
+            $names = PublicCatalog::CROPS[$crop] ?? [];
+            $query->where(fn (Builder $scope) => $scope->where('crop_key', $crop)
+                ->orWhereIn(DB::raw('lower(trim(crop))'), PublicCatalog::normalized([$crop, ...$names])));
+        }
+        if ($district = $filters['district'] ?? null) {
+            $query->where(function (Builder $scope) use ($district): void {
+                foreach (Workspace::districtNames($district) as $name) {
+                    $scope->orWhere('district', 'ilike', '%'.$name.'%');
+                }
+            });
+        }
+        if (! isset($filters['sort'])) {
+            $query->orderBy('is_demo');
+        }
+
+        return $query->latest('id')->paginate($filters['limit'] ?? 12)->withQueryString();
     }
 
     public function publicListing(int $listing)
     {
-        $crop = $this->publicCropQuery()->find($listing);
+        $crop = $this->publicCropQuery()->addSelect(['variety', 'description', 'photo'])
+            ->selectRaw('(price * quantity)::text AS total')->find($listing);
         abort_unless($crop, 404);
 
         return response()->json($crop);
@@ -37,13 +61,16 @@ class CropMarket extends Records
     public function showListing(Request $request, int $listing)
     {
         $id = $this->allow($request, 'farmer', 'company');
-        $crop = $this->row('crop_listings', $listing);
-        $visible = $request->user()->role === 'farmer'
-            ? $crop->farmer_id === $id
-            : $crop->status === 'open' && $this->row('users', $crop->farmer_id)->status === 'active';
-        abort_unless($visible, 404);
+        $query = $request->user()->role === 'farmer'
+            ? DB::table('crop_listings')->where('farmer_id', $id)
+            : $this->publishableListings()->select(['id', 'crop', 'crop_key', 'district', 'upazila', 'quantity', 'unit', 'price',
+                'available_on', 'is_demo', 'status', 'variety', 'description']);
+        if ($request->user()->role === 'farmer') {
+            $query->select('crop_listings.*');
+        }
+        $crop = $query->selectRaw('(price * quantity)::text AS total')->find($listing);
 
-        return response()->json($crop);
+        return response()->json($crop ?? abort(404));
     }
 
     public function listings(Request $request)
@@ -52,6 +79,11 @@ class CropMarket extends Records
         $query = $request->user()->role === 'farmer'
             ? DB::table('crop_listings')->where('farmer_id', $id)
             : $this->publishableListings();
+        $query->select(['id', 'crop', 'crop_key', 'district', 'upazila', 'quantity', 'unit', 'price', 'available_on', 'is_demo', 'status', 'created_at']);
+        if ($request->user()->role === 'farmer') {
+            $query->addSelect(['variety', 'description', 'location_detail', 'local_price', 'photo']);
+        }
+        $query->selectRaw('(price * quantity)::text AS total');
         foreach (['crop', 'district', 'upazila'] as $field) {
             if ($value = trim($request->string($field)->limit(100, '')->toString())) {
                 $query->where($field, 'ilike', '%'.$value.'%');
@@ -70,16 +102,35 @@ class CropMarket extends Records
             'quantity' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
             'price' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
             'available_on' => 'required|date_format:Y-m-d', 'status' => 'required|in:open,closed',
+            'crop_key' => ['sometimes', 'nullable', Rule::in(array_keys(PublicCatalog::CROPS))],
+            'variety' => 'sometimes|nullable|string|max:100',
+            'description' => 'sometimes|nullable|string|max:2000',
+            'location_detail' => 'sometimes|nullable|string|max:200',
+            'local_price' => 'sometimes|nullable|numeric|decimal:0,2|min:0.01|max:9999999999.99',
+            'photo' => PublicCatalog::photoRules(),
         ]);
+        if ($key = $data['crop_key'] ?? null) {
+            $data['crop'] = PublicCatalog::CROPS[$key][0];
+        }
         if ($listing === null) {
-            return response()->json($this->create('crop_listings', $data + ['farmer_id' => $id, 'is_demo' => $request->user()->is_demo]), 201);
+            $record = $this->create('crop_listings', $data + ['farmer_id' => $id, 'is_demo' => $request->user()->is_demo]);
+
+            return $this->savedListing($record, 201);
         }
 
         return DB::transaction(function () use ($listing, $id, $data) {
             abort_unless($this->row('crop_listings', $listing, true)->farmer_id === $id, 403);
 
-            return response()->json($this->update('crop_listings', $listing, $data));
+            return $this->savedListing($this->update('crop_listings', $listing, $data));
         });
+    }
+
+    private function savedListing(object $record, int $status = 200)
+    {
+        $record->total = DB::table('crop_listings')->where('id', $record->id)
+            ->selectRaw('(price * quantity)::text AS total')->value('total');
+
+        return response()->json($record, $status);
     }
 
     public function enquire(Request $request, int $listing)

@@ -227,9 +227,78 @@ class WorkflowsTest extends TestCase
         $this->getJson('/api/public/crops/'.$open)->assertOk()->assertExactJson([
             'id' => $open, 'crop' => 'গাজর', 'unit' => 'কেজি', 'district' => 'বগুড়া', 'upazila' => 'শেরপুর',
             'price' => '35.00', 'quantity' => '15.00', 'available_on' => '2026-12-08',
+            'crop_key' => null, 'is_demo' => false, 'variety' => null, 'description' => null, 'photo' => null, 'total' => '525.0000',
         ]);
         foreach ([$closed, $blocked, $demo] as $id) {
             $this->getJson('/api/public/crops/'.$id)->assertNotFound();
         }
+    }
+
+    public function test_public_demo_import_filters_and_real_price_priority(): void
+    {
+        $admin = $this->account('admin');
+        $this->actingAs($admin)->postJson('/api/admin/prices', [
+            'area' => 'narayanganj', 'product' => 'পেঁয়াজ', 'market' => 'Sonargaon', 'unit' => 'কেজি',
+            'source' => 'Published test source', 'observed_on' => '2026-12-05', 'price' => '74.50', 'is_demo' => false,
+        ])->assertCreated();
+        $this->artisan('agriculms:public-demo')->expectsOutput('Created 81 labeled public demo records.')->assertSuccessful();
+        $this->artisan('agriculms:public-demo')->expectsOutput('Created 0 labeled public demo records.')->assertSuccessful();
+        $this->assertDatabaseCount('market_prices', 71);
+        $this->assertDatabaseCount('crop_listings', 6);
+        $this->assertDatabaseCount('products', 5);
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('enquiries', 0);
+        $this->getJson('/api/prices?area=narayanganj&crop=onion&unit=kg&distinct=1')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.price', '74.50')->assertJsonPath('data.0.is_demo', false);
+        $this->getJson('/api/prices?area=narayanganj&distinct=1&limit=4')
+            ->assertOk()->assertJsonCount(4, 'data')->assertJsonPath('total', 7)->assertJsonPath('data.0.crop_key', 'onion');
+        $this->getJson('/api/prices?area=khulna&crop=onion&unit=kg')
+            ->assertOk()->assertJsonPath('data.0.price', '68.00')->assertJsonPath('data.0.source', 'AGRICULMS demo dataset');
+        $this->getJson('/api/prices?area=khulna&crop=onion&unit=tonne')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/public/crops?crop=aman-paddy&district='.urlencode('নারায়ণগঞ্জ'))
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.quantity', '500.00')->assertJsonPath('data.0.is_demo', true);
+        $product = $this->getJson('/api/public/inputs?category=machinery&q='.urlencode('পাওয়ার'))
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.price', '135000.00')->json('data.0.id');
+        $this->getJson('/api/public/inputs/'.$product)->assertOk()->assertJsonPath('name_bn', 'পাওয়ার টিলার')
+            ->assertJsonPath('is_demo', true)->assertJsonMissingPath('vendor_id')->assertJsonMissingPath('demo_key');
+    }
+
+    public function test_catalog_publish_replay_and_public_visibility_rules(): void
+    {
+        $farmer = $this->account('farmer');
+        $otherFarmer = $this->account('farmer');
+        $vendor = $this->account('vendor');
+        $pendingVendor = $this->account('vendor', 'pending');
+        $listing = ['crop' => 'Tomatillo', 'unit' => 'kg', 'district' => 'Narayanganj', 'upazila' => 'Sonargaon',
+            'quantity' => '500.25', 'price' => '33.10', 'available_on' => '2026-12-06', 'status' => 'open',
+            'location_detail' => 'private directions', 'local_price' => '32.00'];
+        $headers = ['X-Submission-Id' => (string) Str::uuid()];
+        $this->actingAs($farmer)->postJson('/api/listings', $listing + ['photo' => 'data:image/png;base64,QUJD'], $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('photo');
+        $photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVd0AAAAASUVORK5CYII=';
+        $listing['photo'] = $photo;
+        $id = $this->postJson('/api/listings', $listing, $headers)->assertCreated()->assertJsonPath('total', '16558.2750')->json('id');
+        $this->postJson('/api/listings', $listing, $headers)->assertCreated()->assertJsonPath('id', $id);
+        $this->getJson('/api/public/crops?crop=Tomatillo')->assertOk()->assertJsonCount(1, 'data')->assertJsonMissingPath('data.0.photo');
+        $this->getJson('/api/public/crops/'.$id)->assertOk()->assertJsonPath('photo', $photo)->assertJsonMissingPath('local_price')
+            ->assertJsonMissingPath('location_detail')->assertJsonMissingPath('farmer_id');
+        $this->actingAs($otherFarmer)->patchJson('/api/listings/'.$id, $listing)->assertForbidden();
+        $this->actingAs($farmer)->patchJson('/api/listings/'.$id, array_replace($listing, ['status' => 'closed']))->assertOk();
+        $this->getJson('/api/public/crops/'.$id)->assertNotFound();
+
+        $machine = ['name' => 'Test power tiller', 'category' => 'machinery', 'description' => 'Test machine',
+            'unit' => 'unit', 'area' => 'Khulna', 'price' => '135000', 'stock' => 1, 'available' => true,
+            'brand_model' => 'Test model', 'condition' => 'used', 'specifications' => 'Supplied by vendor'];
+        $this->actingAs($pendingVendor)->postJson('/api/products', $machine)->assertForbidden();
+        $product = $this->actingAs($vendor)->postJson('/api/products', $machine)->assertCreated()->json('id');
+        $this->getJson('/api/public/inputs/'.$product)->assertOk()->assertJsonPath('condition', 'used')->assertJsonMissingPath('vendor_id');
+        $this->actingAs($farmer)->postJson('/api/orders', [
+            'product_id' => $product, 'quantity' => 1, 'price' => '135000', 'submission' => (string) Str::uuid(),
+        ])->assertCreated();
+        $this->getJson('/api/public/inputs/'.$product)->assertOk()->assertJsonPath('stock', 0);
+        $this->actingAs($vendor)->getJson('/api/orders')->assertOk()->assertJsonPath('data.0.product_id', $product);
+        $this->getJson('/api/products/'.$product)->assertOk()->assertJsonPath('stock', 0);
+        $this->patchJson('/api/products/'.$product, array_replace($machine, ['stock' => 0, 'available' => false, 'expected_stock' => 0]))->assertOk();
+        $this->getJson('/api/public/inputs/'.$product)->assertNotFound();
     }
 }

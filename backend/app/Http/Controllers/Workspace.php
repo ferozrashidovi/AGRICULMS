@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Support\PublicCatalog;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Http\Request;
@@ -25,6 +26,18 @@ class Workspace extends Records
         'chattogram' => [22.3569, 91.7832, ['চট্টগ্রাম', 'Chittagong', 'Chattagram']],
         'mymensingh' => [24.7471, 90.4203, ['ময়মনসিংহ', 'ময়মনসিংহ']],
     ];
+
+    public static function districtNames(string $district): array
+    {
+        $normalized = PublicCatalog::normalized([$district])[0];
+        foreach (self::AREAS as $key => [, , $aliases]) {
+            if (in_array($normalized, PublicCatalog::normalized([$key, ...$aliases]), true)) {
+                return [$key, ...$aliases];
+            }
+        }
+
+        return [$district];
+    }
 
     public function overview(Request $request)
     {
@@ -179,8 +192,13 @@ class Workspace extends Records
         $filters = $request->validate([
             'area' => ['nullable', Rule::in(array_keys(self::AREAS))],
             'limit' => 'sometimes|integer|min:1|max:25',
+            'crop' => 'nullable|string|max:100',
+            'unit' => ['nullable', Rule::in(array_keys(PublicCatalog::UNITS))],
+            'distinct' => 'sometimes|boolean',
         ]);
-        $query = DB::table('market_prices')->orderByDesc('observed_on')->orderByDesc('id');
+        $columns = ['id', 'area', 'product', 'market', 'unit', 'source', 'price', 'observed_on', 'is_demo'];
+        [$cropGroup, $bindings] = PublicCatalog::cropGroup('product');
+        $query = DB::table('market_prices')->select($columns)->selectRaw($cropGroup.' AS crop_key', $bindings);
         if ($area = $filters['area'] ?? null) {
             $query->where(function ($scope) use ($area): void {
                 $scope->where('area', $area)->orWhere(function ($legacy) use ($area): void {
@@ -192,9 +210,20 @@ class Workspace extends Records
                 });
             });
         }
+        if ($crop = $filters['crop'] ?? null) {
+            $query->whereRaw('('.$cropGroup.') = ?', [...$bindings, mb_strtolower(trim($crop))]);
+        }
+        if ($unit = $filters['unit'] ?? null) {
+            $query->whereIn(DB::raw('lower(trim(unit))'), PublicCatalog::normalized(PublicCatalog::UNITS[$unit]));
+        }
+        if ($request->boolean('distinct')) {
+            $query->selectRaw('row_number() OVER (PARTITION BY '.$cropGroup.' ORDER BY is_demo, observed_on DESC, id DESC) AS crop_rank', $bindings);
+            $query = DB::query()->fromSub($query, 'ranked')->where('crop_rank', 1)->select([...$columns, 'crop_key']);
+        }
 
         try {
-            return $query->paginate((int) ($filters['limit'] ?? 25))->withQueryString();
+            return $query->orderBy('is_demo')->orderByDesc('observed_on')->orderByDesc('id')
+                ->paginate((int) ($filters['limit'] ?? 25))->withQueryString();
         } catch (QueryException $failure) {
             report($failure);
             $state = (string) $failure->getCode();

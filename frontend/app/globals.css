@@ -148,6 +148,17 @@ summary { cursor: pointer; font-weight: 700; min-height: 44px; align-content: ce
 .price-heading strong:last-child { color: var(--green-hover); }
 .feed-list .status-pill { margin-inline-start: .45rem; margin-block: .2rem; font-size: .8rem; }
 .feed-error { display: flex; align-items: start; flex-wrap: wrap; gap: .55rem 1rem; color: var(--danger); }
+.catalog-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-block: 1.2rem; }
+.catalog-filters label, .catalog-field { display: grid; min-width: 0; gap: .25rem; }
+.catalog-filters label { flex: 1 1 12rem; }
+.catalog-form, .catalog-form fieldset { display: grid; min-width: 0; gap: .85rem; }
+.catalog-form fieldset { padding: clamp(.65rem, 2vw, 1rem); border: 1px solid var(--line); border-radius: .7rem; }
+.catalog-form legend { padding-inline: .45rem; font-weight: 750; }
+.catalog-fields { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+.catalog-field textarea, .catalog-field input, .catalog-field select { min-width: 0; width: 100%; }
+.catalog-total { padding: .7rem; background: var(--selected); border-radius: .5rem; font-weight: 750; overflow-wrap: anywhere; }
+.catalog-photo { display: block; max-width: 100%; max-height: 18rem; border-radius: .6rem; object-fit: contain; object-position: left; }
+.catalog-placeholder { display: grid; min-height: 6rem; place-items: center; border-radius: .6rem; background: var(--selected); color: var(--green-hover); }
 @media (max-width: 900px) {
   .nav-toggle { display: inline-flex; }
   .nav-shell nav { display: none; margin-top: .45rem; }

@@ -41,9 +41,10 @@ async function openMenu(page) {
   if (await toggle.isVisible()) await toggle.click();
 }
 const action = (p,name) => p.getByRole("button", exact(name));
+const linkIn = (p,name) => p.getByRole("link", exact(name));
 const article = (p,text) => p.getByRole("article").filter({has:p.getByRole("heading",exact(text))});
 const fill = async (scope, data) => {
-  for (const [name,value] of Object.entries(data)) await scope.locator(`[name="${name}"]`).fill(value);
+  for (const [name,value] of Object.entries(data)) await scope.locator(`:is(input, textarea, select)[name="${name}"]`).fill(value);
 };
 async function layout(page) {
   await expect.poll(() => page.evaluate(() => ({
@@ -173,7 +174,10 @@ for (const {name,...options} of profiles) {
     stage="marketplace order";
     const product="পরীক্ষার কোদাল "+suffix;
     await go(vendor,"কৃষি উপকরণ");
-    await newRecord(vendor,{name:product,category:"যন্ত্রপাতি",description:"ডেমো পণ্য",unit:"টি",price:"50.25",stock:"5"});
+    await linkIn(vendor, "পণ্য বা কৃষিযন্ত্র যোগ করুন").click();
+    await fill(vendor,{name:product,description:"ডেমো পণ্য",area:"নারায়ণগঞ্জ",price:"50.25",stock:"5"});
+    await action(vendor,"পণ্য প্রকাশ করুন").click();
+    await expect(vendor.getByText("পণ্যটি প্রকাশিত হয়েছে",{exact:true})).toBeVisible();
     await expect(article(vendor,product)).toContainText("মজুত · ৫");
     await go(farmer,"কৃষি উপকরণ");
     const item=article(farmer,product);
@@ -193,7 +197,12 @@ for (const {name,...options} of profiles) {
     stage="crop enquiry";
     const crop="লাউ "+suffix, reply="ফসলের পরীক্ষামূলক উত্তর "+suffix;
     await go(farmer,"ফসলের তালিকা");
-    await newRecord(farmer,{crop,quantity:"40",unit:"কেজি",district:"নারায়ণগঞ্জ",upazila:"সোনারগাঁ",price:"32",available_on:"2026-12-25"});
+    await linkIn(farmer, "বিক্রির জন্য ফসল তালিকাভুক্ত করুন").click();
+    await farmer.getByRole("combobox",exact("ফসলের নাম")).selectOption("other");
+    await farmer.getByLabel("নিজের ফসলের নাম",{exact:true}).fill(crop);
+    await fill(farmer,{quantity:"40",district:"নারায়ণগঞ্জ",upazila:"সোনারগাঁ",price:"32",available_on:"2026-12-25"});
+    await action(farmer,"ফসল প্রকাশ করুন").click();
+    await expect(farmer.getByText("আপনার ফসল প্রকাশিত হয়েছে",{exact:true})).toBeVisible();
     await go(company,"ফসলের তালিকা");
     await fill(company,{crop});
     await action(company,"খুঁজুন").click();
@@ -256,7 +265,7 @@ for (const {name,...options} of profiles) {
     const publicQuote=home.getByRole("listitem").filter({has:home.getByRole("heading",exact(quote))});
     await expect(publicQuote).toContainText(source);
     await expect(publicQuote.locator("time")).toHaveAttribute("datetime","2026-12-05");
-    await expect(publicQuote).toContainText("ডেমো মূল্য");
+    await expect(publicQuote).toContainText("ডেমো তথ্য");
     await layout(home);
     console.log(name+": admin approval and public demo market price passed");
 
@@ -266,11 +275,10 @@ for (const {name,...options} of profiles) {
     await expect(weather).toContainText(/সংগ্রহের সময়.+Asia\/Dhaka/);
     await home.goto("/");
     await home.getByLabel("এলাকা বাছুন").selectOption("chattogram");
-    await home.getByRole("link",exact("বিস্তারিত আবহাওয়া ও বাজারদর দেখুন")).click();
+    await home.getByRole("link",exact("সব বাজারদর দেখুন")).click();
     await expect(home).toHaveURL(/\/updates\?area=chattogram$/);
     await expect(weather).toContainText("চট্টগ্রাম");
     await expect(weather).toContainText("Open-Meteo",{timeout:16_000});
-    await expect(home.getByText("এই এলাকার বাজারদর এখনো প্রকাশিত হয়নি",{exact:true})).toBeVisible();
 
     const headers={"Access-Control-Allow-Origin":baseURL};
     const weatherURL="http://127.0.0.1:8100/api/weather?*";

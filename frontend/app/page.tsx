@@ -9,6 +9,7 @@ import { AreaPicker, MarketPrices, WeatherPanel } from "./farm-updates";
 import Link from "next/link";
 import { ResponsiveNav } from "./responsive-nav";
 import { useLanguage } from "./use-language";
+import { cropListingLink, type CropKey } from "./public-catalog";
 
 const services = [
   {
@@ -23,14 +24,14 @@ const services = [
     label: "কৃষি উপকরণ দেখুন",
     Icon: ShoppingBasket,
     summary: "পণ্য খুঁজুন ও অর্ডার দিন",
-    href: "/account?section=products",
+    href: "/inputs",
   },
   {
     id: "sell",
-    label: "ফসল বিক্রির তালিকা দিন",
+    label: "বিক্রির জন্য ফসল তালিকাভুক্ত করুন",
     Icon: Sprout,
     summary: "এলাকা, পরিমাণ ও প্রত্যাশিত দাম দিন",
-    href: "/account?section=listings&create=1",
+    href: cropListingLink,
   },
   {
     id: "crops",
@@ -51,6 +52,8 @@ const english = [
 export default function Home() {
   const [language, setLanguage] = useLanguage();
   const [area, setArea] = useState<Area>("narayanganj");
+  const [crop, setCrop] = useState<CropKey | "">("");
+  const updates = "/updates?" + new URLSearchParams(crop ? { area, crop } : { area });
   const t = (bn: string, en: string) => language === "bn" ? bn : en;
   const items = services.map((service, index) => language === "bn" ? service : { ...service, ...english[index] });
   return (
@@ -63,7 +66,7 @@ export default function Home() {
             <span lang="en">AGRICULMS</span>
           </a>
           <ResponsiveNav label={t("প্রধান মেনু", "Main navigation")} menu={t("মেনু", "Menu")} close={t("মেনু বন্ধ করুন", "Close menu")}>
-            <Link href={`/updates?area=${area}`}>{t("আবহাওয়া ও বাজারদর", "Weather and market prices")}</Link>
+            <Link href={updates}>{t("আবহাওয়া ও বাজারদর", "Weather and market prices")}</Link>
             <a href="#services">{t("কৃষি সেবা", "Farm services")}</a>
             <Link href="/crops">{t("ফসলের বাজার", "Crop market")}</Link>
             <AccountLinks />
@@ -93,9 +96,9 @@ export default function Home() {
           </div>
           <div className="farm-information-grid">
             <WeatherPanel key={area} area={area} language={language} compact />
-            <MarketPrices language={language} compact />
+            <MarketPrices key={area} area={area} crop={crop} onCropChange={setCrop} language={language} compact />
           </div>
-          <Link className="card-link inline-flex" href={`/updates?area=${area}`}>{t("বিস্তারিত আবহাওয়া ও বাজারদর দেখুন", "See detailed weather and market prices")}</Link>
+          <Link className="card-link inline-flex" href={updates}>{t("সব বাজারদর দেখুন", "See all market prices")}</Link>
         </section>
         <section id="services" className="wrap farm-section" aria-labelledby="services-title">
           <h2 id="services-title">{t("কৃষকের জন্য সেবা", "Services for farmers")}</h2>

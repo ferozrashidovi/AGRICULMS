@@ -43,12 +43,14 @@ jobs:
             --output "$health_response" "$origin/up"
           jq -e '.status == "up"' "$health_response"
           docker exec agriculms-web php artisan agriculms:migrate --no-interaction
-          for path in / '/account?mode=register' /updates /account/__next.account.__PAGE__.txt; do
+          docker exec agriculms-web php artisan agriculms:public-demo --no-interaction | grep -q 'Created 0 labeled public demo records'
+          for path in / '/account?mode=register' /updates /crops /inputs /account/__next.account.__PAGE__.txt; do
             curl -fsS "$origin$path" --output /dev/null
           done
-          curl -fsS "$origin/api/prices?area=chattogram" | jq -e '.data | type == "array"'
+          curl -fsS "$origin/api/prices?area=narayanganj&crop=onion&unit=kg&limit=1" | jq -e '.data[0] | .price == "72.00" and .is_demo'
           curl -sS --output /dev/null --write-out '%{http_code}' --header 'Accept: application/json' "$origin/api/weather?area=unsupported" | grep -qx 422
-          curl -fsS "$origin/api/public/crops" | jq -e '.data | type == "array"'
+          curl -fsS "$origin/api/public/crops?crop=aman-paddy" | jq -e '.data[0] | .quantity == "500.00" and .is_demo and (has("farmer_id") | not)'
+          curl -fsS "$origin/api/public/inputs?category=machinery" | jq -e '.data | length == 5'
 
           cookie_headers="$RUNNER_TEMP/agriculms-cookies.txt"
           curl -fsS --dump-header "$cookie_headers" "$origin/sanctum/csrf-cookie" --output /dev/null

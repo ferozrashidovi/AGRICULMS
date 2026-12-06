@@ -2,11 +2,50 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\PublicCatalog;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class Marketplace extends Records
 {
+    private function publishedProducts(): Builder
+    {
+        return DB::table('products')->where('available', true)
+            ->whereIn('vendor_id', PublicCatalog::visibleOwners('vendor'));
+    }
+
+    public function publicProducts(Request $request)
+    {
+        $filters = $request->validate(['q' => 'nullable|string|max:100', 'category' => 'nullable|string|max:80']);
+        $query = PublicCatalog::publicSamples($this->publishedProducts())
+            ->select(['id', 'name', 'name_bn', 'category', 'unit', 'price', 'stock', 'area', 'is_demo']);
+        if ($category = $filters['category'] ?? null) {
+            $query->whereIn(DB::raw('lower(trim(category))'), PublicCatalog::normalized([$category, ...(PublicCatalog::CATEGORIES[$category] ?? [])]));
+        }
+        if ($search = $filters['q'] ?? null) {
+            $query->where(fn (Builder $scope) => $scope->where('name', 'ilike', '%'.$search.'%')
+                ->orWhere('name_bn', 'ilike', '%'.$search.'%')->orWhere('category', 'ilike', '%'.$search.'%'));
+        }
+
+        return $query->orderBy('is_demo')->latest('id')->paginate(12)->withQueryString();
+    }
+
+    public function publicProduct(int $product)
+    {
+        return $this->productDetails(PublicCatalog::publicSamples($this->publishedProducts()), $product);
+    }
+
+    private function productDetails(Builder $query, int $product)
+    {
+        $record = $query->select([
+            'id', 'name', 'name_bn', 'category', 'unit', 'price', 'stock', 'area', 'is_demo', 'description',
+            'description_bn', 'brand_model', 'condition', 'specifications', 'photo',
+        ])->find($product);
+
+        return response()->json($record ?? abort(404));
+    }
+
     public function products(Request $request)
     {
         $id = $this->allow($request, 'farmer', 'vendor');
@@ -24,6 +63,18 @@ class Marketplace extends Records
         return $query->paginate(25);
     }
 
+    public function showProduct(Request $request, int $product)
+    {
+        $id = $this->allow($request, 'farmer', 'vendor');
+        if ($request->user()->role === 'vendor') {
+            $record = DB::table('products')->where('vendor_id', $id)->find($product);
+
+            return response()->json($record ?? abort(404));
+        }
+
+        return $this->productDetails($this->publishedProducts(), $product);
+    }
+
     public function product(Request $request, ?int $product = null)
     {
         $id = $this->allow($request, 'vendor');
@@ -32,6 +83,11 @@ class Marketplace extends Records
             'description' => 'required|string|max:2000', 'unit' => 'required|string|max:30',
             'price' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
             'stock' => 'required|integer|min:0|max:1000000000', 'available' => 'required|boolean',
+            'area' => 'sometimes|nullable|string|max:120',
+            'brand_model' => 'sometimes|nullable|string|max:120',
+            'condition' => 'sometimes|nullable|in:new,used',
+            'specifications' => 'sometimes|nullable|string|max:2000',
+            'photo' => PublicCatalog::photoRules(),
         ]);
         if ($product === null) {
             return response()->json($this->create('products', $data + ['vendor_id' => $id, 'is_demo' => $request->user()->is_demo]), 201);

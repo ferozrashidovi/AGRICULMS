@@ -20,6 +20,9 @@ export default function AccountPortal() {
   const record = params.get("record");
   const status = params.get("status") ?? "";
   const create = params.get("create") === "1";
+  const intent = params.get("intent");
+  const intendedRole = intent === "enquiry" ? "company" : section === "products" && create ? "vendor"
+    : (section === "listings" && create) || intent === "order" ? "farmer" : null;
   const register = mode === "register";
   const alternateMode = new URLSearchParams(params.toString());
   if (register) alternateMode.delete("mode");
@@ -120,7 +123,7 @@ export default function AccountPortal() {
             {!account && field("password", t("পাসওয়ার্ড", "Password"), "password")}
             {register && !account && <label className="grid gap-1">
               {t("অ্যাকাউন্টের ধরন", "Account type")}
-              <select className="account-input" name="role">
+              <select className="account-input" name="role" defaultValue={intendedRole ?? "farmer"}>
                 {(["farmer", "officer", "vendor", "company"] as const).map((role) => <option key={role} value={role}>{t(...roles[role])}</option>)}
               </select>
             </label>}
@@ -134,7 +137,12 @@ export default function AccountPortal() {
             </Link>}
         </>}
       </section>
-      {account?.status === "active" && <Dashboard key={section + ":" + record + ":" + status + ":" + create} account={account} language={language} section={section} record={record} initialStatus={status} startNew={create} onExpired={onExpired} />}
+      {account?.status === "pending" && <p className="mt-4 dashboard-card" role="status">{account.role === "vendor"
+        ? t("প্রশাসক আপনার বিক্রেতা অ্যাকাউন্ট অনুমোদন করলে পণ্য প্রকাশ করতে পারবেন। অনুমোদনের পর এই পেজে ফিরুন।", "You can publish products once an administrator approves your vendor account. Return to this page after approval.")
+        : t("প্রশাসকের অনুমোদনের পর আপনার কাজের পেজে ফিরুন।", "Return to your work page after an administrator approves your account.")}</p>}
+      {account?.status === "active" && intendedRole && account.role !== intendedRole && <p className="mt-4 dashboard-card" role="status">
+        {t("এই কাজের জন্য যে অ্যাকাউন্ট প্রয়োজন", "Account type required for this action")} · {t(...roles[intendedRole])}</p>}
+      {account?.status === "active" && <Dashboard key={section + ":" + record + ":" + status + ":" + create + ":" + intent} account={account} language={language} section={section} record={record} initialStatus={status} startNew={create} intent={intent} onExpired={onExpired} />}
     </main>
   );
 }

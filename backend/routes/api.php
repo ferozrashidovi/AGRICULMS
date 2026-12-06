@@ -26,6 +26,8 @@ Route::withoutMiddleware(EnsureFrontendRequestsAreStateful::class)->group(functi
     Route::get('/weather', [Workspace::class, 'weather'])->middleware(ThrottleWeather::with(30, 1, 'weather:'));
     Route::get('/public/crops', [CropMarket::class, 'publicListings']);
     Route::get('/public/crops/{listing}', [CropMarket::class, 'publicListing']);
+    Route::get('/public/inputs', [Marketplace::class, 'publicProducts']);
+    Route::get('/public/inputs/{product}', [Marketplace::class, 'publicProduct']);
 });
 
 Route::middleware('auth:sanctum')->group(function () {
@@ -39,6 +41,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/advisories/{case}/claim', [Advisories::class, 'claim']);
     Route::post('/advisories/{case}/replies', [Advisories::class, 'reply'])->middleware(ReplayFormSubmission::class);
     Route::get('/products', [Marketplace::class, 'products']);
+    Route::get('/products/{product}', [Marketplace::class, 'showProduct']);
     Route::post('/products', [Marketplace::class, 'product'])->middleware(ReplayFormSubmission::class);
     Route::patch('/products/{product}', [Marketplace::class, 'product']);
     Route::get('/orders', [Marketplace::class, 'orders']);

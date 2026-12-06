@@ -3,12 +3,13 @@
 import { CloudSun, Tags } from "lucide-react";
 import { useState } from "react";
 import { areaLabel, areas, localDate, localNumber, selectedArea, usePublicResource, type Area, type Language, type Page } from "./farm-data";
+import { CatalogPagination, CropOptions, DemoBadge, catalogCrop, catalogLabel, crops, placeLabel, units, type CropKey } from "./public-catalog";
 
 type WeatherResult = {
   area: Area; source: string; retrieved_at: string; stale: boolean;
   current: Record<string, number>; units: Record<string, string>;
 };
-type Price = { id: number; product: string; market: string; area: Area | null; unit: string; price: string; observed_on: string; source: string; is_demo: boolean };
+type Price = { id: number; crop_key: string; product: string; market: string; area: Area | null; unit: string; price: string; observed_on: string; source: string; is_demo: boolean };
 
 const weatherConditions: [number[], string, string][] = [
   [[0], "আকাশ পরিষ্কার", "Clear sky"], [[1], "আকাশ বেশির ভাগ পরিষ্কার", "Mostly clear"], [[2], "আংশিক মেঘলা", "Partly cloudy"], [[3], "মেঘলা", "Overcast"],
@@ -72,30 +73,55 @@ export function Weather({ language }: { language: Language }) {
   </div>;
 }
 
-export function MarketPrices({ area, language, compact = false }: { area?: Area; language: Language; compact?: boolean }) {
+function Quote({ quote, language }: { quote: Price; language: Language }) {
+  const t = (bn: string, en: string) => language === "bn" ? bn : en;
+  const market = placeLabel(quote.market, language);
+  const district = quote.area && areaLabel(quote.area, language);
+  return <>
+    <div className="price-heading"><h4 className="font-bold">{catalogLabel(crops, catalogCrop(quote.crop_key) || quote.product, language)}</h4>
+      <strong>৳{localNumber(quote.price, language, 2)} / {catalogLabel(units, quote.unit, language)}</strong></div>
+    <p>{market}{district && district !== market && ` · ${district}`}</p>
+    {quote.is_demo && <DemoBadge language={language} />}
+    <dl className="feed-meta">
+      <div><dt>{t("উৎস", "Source")}</dt><dd>{quote.source}</dd></div>
+      <div><dt>{t("তথ্যের তারিখ", "Observed on")}</dt><dd><time dateTime={quote.observed_on}>{localDate(quote.observed_on, language)}</time></dd></div>
+    </dl>
+  </>;
+}
+
+export function PublishedReference({ area, crop, unit, language }: { area?: Area; crop: string; unit: string; language: Language }) {
+  const path = area && crop && Object.hasOwn(units, unit) ? "/prices?" + new URLSearchParams({ area, crop, unit, limit: "1" }) : null;
+  const { data, error, loading, retry } = usePublicResource<Page<Price>>(path);
+  const t = (bn: string, en: string) => language === "bn" ? bn : en;
+  const quote = data?.data[0];
+  return <section className="feed-panel" aria-label={t("এলাকার প্রকাশিত বাজারদর", "Published local market price")}>
+    <h4 className="font-bold">{t("এলাকার প্রকাশিত বাজারদর", "Published local market price")}</h4>
+    {loading && <p role="status">{t("বাজারদর লোড হচ্ছে…", "Loading market prices…")}</p>}
+    {error != null && <LoadError language={language} retry={retry}>{t("বাজারদর লোড করা যায়নি।", "Could not load market prices.")}</LoadError>}
+    {quote && <Quote quote={quote} language={language} />}
+    {!loading && !error && !quote && <p>{t("এই ফসল ও এককের প্রকাশিত বাজারদর পাওয়া যায়নি।", "No published market price is available for this crop and unit.")}</p>}
+  </section>;
+}
+
+export function MarketPrices({ area, crop, onCropChange, language, compact = false }: {
+  area: Area; crop: CropKey | ""; onCropChange: (crop: CropKey | "") => void; language: Language; compact?: boolean;
+}) {
   const [page, setPage] = useState(1);
-  const filters = new URLSearchParams({ page: String(page) });
-  if (area) filters.set("area", area);
-  if (compact) filters.set("limit", "4");
+  const filters = new URLSearchParams({ area, page: String(page) });
+  if (crop) filters.set("crop", crop);
+  if (compact) { filters.set("limit", "4"); filters.set("distinct", "1"); }
   const { data, error, loading, retry } = usePublicResource<Page<Price>>(`/prices?${filters}`);
   const t = (bn: string, en: string) => language === "bn" ? bn : en;
   return <section className="feed-panel" aria-label={t("প্রকাশিত বাজারদর", "Published market prices")}>
     <div className="feed-heading"><Tags size={22} aria-hidden="true" /><h3>{t("সর্বশেষ প্রকাশিত বাজারদর", "Latest published market prices")}</h3></div>
-    {area && <p className="feed-location">{areaLabel(area, language)}</p>}
+    <p className="feed-location">{areaLabel(area, language)}</p>
+    <label className="grid gap-1 text-sm font-bold">{t("ফসল বাছাই করুন", "Select a crop")}
+      <select className="account-input" value={crop} onChange={(event) => { setPage(1); onCropChange(catalogCrop(event.target.value)); }}><CropOptions language={language} /></select>
+    </label>
     {loading && <p role="status">{t("বাজারদর লোড হচ্ছে…", "Loading market prices…")}</p>}
     {error != null && <LoadError language={language} retry={retry}>{t("বাজারদর লোড করা যায়নি।", "Could not load market prices.")}</LoadError>}
-    {data?.data.length === 0 && <p>{area ? t("এই এলাকার বাজারদর এখনো প্রকাশিত হয়নি", "Market prices for this area have not been published yet") : t("এখনো কোনো বাজারদর প্রকাশিত হয়নি।", "No market prices have been published yet.")}</p>}
-    {data && data.data.length > 0 && <ul className="feed-list">{data.data.map((quote) => <li key={quote.id}>
-      <div className="price-heading"><h4 className="font-bold">{quote.product}</h4><strong>৳{localNumber(quote.price, language, 2)} / {quote.unit}</strong></div>
-      <p>{quote.market}{quote.area && ` · ${areaLabel(quote.area, language)}`}{quote.is_demo && <span className="status-pill" data-tone="pending">{t("ডেমো মূল্য", "Demo price")}</span>}</p>
-      <dl className="feed-meta">
-        <div><dt>{t("উৎস", "Source")}</dt><dd>{quote.source}</dd></div>
-        <div><dt>{t("তথ্যের তারিখ", "Observed on")}</dt><dd><time dateTime={quote.observed_on}>{localDate(quote.observed_on, language)}</time></dd></div>
-      </dl>
-    </li>)}</ul>}
-    {!compact && data && data.last_page > 1 && <div className="flex flex-wrap gap-2">
-      <button className="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>{t("আগের পাতা", "Previous")}</button>
-      <button className="secondary" disabled={page >= data.last_page} onClick={() => setPage(page + 1)}>{t("পরের পাতা", "Next")}</button>
-    </div>}
+    {data?.data.length === 0 && <p>{crop ? t("এই এলাকার এই ফসলের বাজারদর এখনো প্রকাশিত হয়নি।", "No market prices have been published for this crop in this area.") : t("এই এলাকার বাজারদর এখনো প্রকাশিত হয়নি", "Market prices for this area have not been published yet")}</p>}
+    {data && data.data.length > 0 && <ul className="feed-list">{data.data.map((quote) => <li key={quote.id}><Quote quote={quote} language={language} /></li>)}</ul>}
+    {!compact && data && <CatalogPagination page={page} last={data.last_page} onChange={setPage} language={language} />}
   </section>;
 }

@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { Activity, Bell, ChevronRight, CircleCheck, ClipboardList, Clock3, CloudSun, FolderOpen, Inbox, LayoutDashboard, MessageSquare, Package, Plus, ShoppingBag, Sprout, Tags, UserRound, Users, Wheat, type LucideIcon } from "lucide-react";
-import { api, ApiError, type Account, type Role } from "../workspace-api";
+import { api, ApiError, submissionId, type Account, type Role } from "../workspace-api";
 import { areas, type Area } from "../farm-data";
 import { Weather } from "../farm-updates";
 import { ResponsiveNav } from "../responsive-nav";
+import { catalogLabel, categories, crops, placeLabel, units } from "../public-catalog";
+import CatalogForm from "./catalog-form";
 
 type Language = "bn" | "en";
 type Translate = (bn: string, en: string) => string;
@@ -82,14 +84,12 @@ const sections: Record<Role, string[]> = {
 const firstAction: Record<Role, [string, string, string]> = {
   farmer: ["পরামর্শ চাইুন", "Request advice", "advisories&create=1"],
   officer: ["নতুন আবেদন", "New cases", "advisories&status=open"],
-  vendor: ["আসা অর্ডার", "Incoming orders", "orders&status=placed"],
+  vendor: ["পণ্য বা কৃষিযন্ত্র যোগ করুন", "Add a product or machine", "products&create=1"],
   company: ["ফসল খুঁজুন", "Find crops", "listings"],
   admin: ["অপেক্ষায় থাকা আবেদন", "Pending applications", "users&status=pending"],
 };
 const fields: Record<string, Field[]> = {
   advisories: [["crop", "ফসল", "Crop"], ["area", "এলাকা", "Area"], ["title", "শিরোনাম", "Title"], ["description", "বিবরণ", "Description", "textarea"]],
-  products: [["name", "পণ্যের নাম", "Product name"], ["category", "ধরন", "Category"], ["description", "বিবরণ", "Description", "textarea"], ["unit", "একক", "Unit"], ["price", "এককের দাম (৳)", "Unit price (BDT)", "decimal"], ["stock", "মজুত", "Stock", "number"], ["available", "প্রকাশিত", "Published", "checkbox"]],
-  listings: [["crop", "ফসল", "Crop"], ["quantity", "পরিমাণ", "Quantity", "decimal"], ["unit", "একক", "Unit"], ["district", "জেলা", "District"], ["upazila", "উপজেলা", "Upazila"], ["price", "প্রত্যাশিত একক দাম (৳)", "Asking price per unit (BDT)", "decimal"], ["available_on", "প্রাপ্যতার তারিখ", "Available from", "date"], ["status", "অবস্থা", "Status", "select", ["open", "closed"]]],
   prices: [["product", "পণ্য", "Product"], ["market", "বাজার বা জেলা", "Market or district"], ["area", "এলাকা (ঐচ্ছিক)", "Area (optional)", "select", ["", ...Object.keys(areas)]], ["unit", "একক", "Unit"], ["price", "এককের দাম (৳)", "Unit price (BDT)", "decimal"], ["observed_on", "তথ্যের তারিখ", "Observed on", "date"], ["source", "যাচাই করা উৎস", "Verified source"], ["is_demo", "ডেমো তথ্য", "Demo data", "checkbox"]],
 };
 function label(key: string, t: Translate) {
@@ -103,13 +103,6 @@ function orderTotal(price: unknown, quantity: unknown) {
   const centsPerTaka = BigInt(100);
   const cents = BigInt(whole + fraction.padEnd(2, "0")) * units;
   return (cents / centsPerTaka) + "." + (cents % centsPerTaka).toString().padStart(2, "0");
-}
-function submissionId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 15) | 64;
-  bytes[8] = (bytes[8] & 63) | 128;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
 function date(value: unknown, language: Language) {
   if (!value) return "";
@@ -211,9 +204,9 @@ function Purchase({ entry, mutate, t }: { entry: Entry; mutate: Mutation; t: Tra
   </form>;
 }
 
-export default function Dashboard({ account, language, section, record, initialStatus, startNew, onExpired }: {
+export default function Dashboard({ account, language, section, record, initialStatus, startNew, intent, onExpired }: {
   account: Account; language: Language; section: string; record: string | null;
-  initialStatus: string; startNew: boolean; onExpired: () => void;
+  initialStatus: string; startNew: boolean; intent: string | null; onExpired: () => void;
 }) {
   const t: Translate = (bn, en) => language === "bn" ? bn : en;
   const menu = ["overview", ...sections[account.role], "profile"];
@@ -228,7 +221,8 @@ export default function Dashboard({ account, language, section, record, initialS
   const filterForm = useRef<HTMLFormElement>(null);
   const [selected, setSelected] = useState<Entry | undefined>();
   const [saved, setSaved] = useState(false);
-  const recordSections = ["advisories", "orders", "enquiries", "listings"];
+  const [published, setPublished] = useState<Entry>();
+  const recordSections = ["advisories", "orders", "enquiries", "listings", "products"];
   const detail = Boolean(record && recordSections.includes(current));
   const apiPath = current === "users" || current === "activity" ? "/admin/" + current : "/" + current;
 
@@ -266,6 +260,27 @@ export default function Dashboard({ account, language, section, record, initialS
   const saveSection = ["products", "listings", "prices"].includes(current) && (
     (current === "products" && account.role === "vendor") || (current === "listings" && account.role === "farmer") || (current === "prices" && account.role === "admin")
   );
+  const catalogKind = saveSection && current === "listings" ? "crop" : saveSection && current === "products" ? "product" : null;
+  const catalogAction = catalogKind === "crop" ? t("বিক্রির জন্য ফসল তালিকাভুক্ত করুন", "List a crop for sale") : t("পণ্য বা কৃষিযন্ত্র যোগ করুন", "Add a product or machine");
+
+  async function saveCatalog(values: Record<string, unknown>, submission: string) {
+    try {
+      const result = await api<Entry>(apiPath + (selected ? "/" + selected.id : ""), selected ? "PATCH" : "POST",
+        values, selected ? undefined : submission);
+      if (!selected && (result.status === "open" || result.available)) {
+        setPublished(result);
+        setSaved(false);
+      } else {
+        setPublished(undefined);
+        setSaved(true);
+      }
+      setSelected(undefined);
+      setRevision((value) => value + 1);
+    } catch (failure) {
+      if (failure instanceof ApiError && [401, 419].includes(failure.status)) onExpired();
+      throw failure;
+    }
+  }
   const rows = data && "data" in data && Array.isArray(data.data) ? (data as Page).data : [];
   const overview = current === "overview" && data ? data as Overview : null;
   const formFields = fields[current] ?? [];
@@ -279,7 +294,8 @@ export default function Dashboard({ account, language, section, record, initialS
     : current === "notices" ? [statusField(["unread"])] : [];
   function renderEntry(entry: Entry) {
     const status = String(entry.status ?? "");
-    const name = String(entry.title ?? entry.name ?? entry.product_name ?? entry.crop ?? entry.product
+    const name = String(entry.title ?? (language === "bn" ? entry.name_bn : null) ?? entry.name ?? entry.product_name
+      ?? (entry.crop ? catalogLabel(crops, String(entry.crop_key ?? entry.crop), language) : null) ?? entry.product
       ?? (current === "notices" ? label(String(entry.kind), t) : entry.action ? label(String(entry.action), t) : "#" + entry.id));
     const descriptors = ["crop", "area", "category", "district", "upazila", "quantity", "price", "stock", "available_on", "observed_on", "source"];
     const transition = account.role === "farmer" ? (status === "placed" ? ["cancelled"] : []) : ({ placed: ["accepted", "cancelled"], accepted: ["processing", "cancelled"], processing: ["delivered", "cancelled"] } as Record<string, string[]>)[status] ?? [];
@@ -290,9 +306,9 @@ export default function Dashboard({ account, language, section, record, initialS
       {Boolean(entry.is_demo) && <p className="font-bold">{t("ডেমো তথ্য", "Demo data")}</p>}
       {status && <div className="mt-2"><span className="status-pill" data-tone={["pending", "placed", "open", "assigned"].includes(status) ? "pending" : ["rejected", "suspended", "cancelled"].includes(status) ? "danger" : undefined}>{label(status, t)}</span></div>}
       {Boolean(entry.created_at) && <p>{date(entry.created_at, language)}</p>}
-      {descriptors.map((key) => entry[key] == null || (key === "crop" && entry[key] === name) ? null : <p key={key}>{label(key, t)} · {["available_on", "observed_on"].includes(key) ? date(entry[key], language) : key === "price" ? "৳" + number(entry[key], t) : ["stock", "quantity"].includes(key) ? number(entry[key], t) : String(entry[key])}{["quantity", "price"].includes(key) && entry.unit ? " / " + entry.unit : ""}</p>)}
+      {descriptors.map((key) => entry[key] == null || (key === "crop" && ["listings", "enquiries"].includes(current)) ? null : <p key={key}>{label(key, t)} · {["available_on", "observed_on"].includes(key) ? date(entry[key], language) : key === "price" ? "৳" + number(entry[key], t) : ["stock", "quantity"].includes(key) ? number(entry[key], t) : key === "category" ? catalogLabel(categories, String(entry[key]), language) : ["district", "area"].includes(key) ? placeLabel(String(entry[key]), language) : String(entry[key])}{["quantity", "price"].includes(key) && entry.unit ? " / " + catalogLabel(units, String(entry.unit), language) : ""}</p>)}
       {Boolean(entry.market) && <p>{String(entry.market)}</p>}
-      {Boolean(entry.description) && <p>{String(entry.description)}</p>}
+      {Boolean(entry.description) && <p>{String((language === "bn" ? entry.description_bn : null) ?? entry.description)}</p>}
       {Boolean(entry.message) && <p>{String(entry.message)}</p>}
       {Boolean(entry.reply) && <p>{t("উত্তর", "Reply")} · {String(entry.reply)}</p>}
       {Boolean(entry.email) && <p>{String(entry.email)} · {label(String(entry.role), t)}</p>}
@@ -300,13 +316,19 @@ export default function Dashboard({ account, language, section, record, initialS
       {current === "products" && <p>{Boolean(entry.available) ? t("প্রকাশিত", "Published") : t("অপ্রকাশিত", "Unpublished")}</p>}
       {Array.isArray(entry.replies) && <div className="mt-3 grid gap-2"><strong>{t("উত্তরের ইতিহাস", "Reply history")}</strong>{entry.replies.length === 0 ? <p>{t("এখনো উত্তর আসেনি।", "No replies yet.")}</p> : (entry.replies as Entry[]).map((reply) => <div key={reply.id}><p>{String(reply.message)}</p><small>{date(reply.created_at, language)}</small></div>)}</div>}
       {!detail && recordSections.includes(current) && <Link className="card-link inline-block" href={url(current, entry.id)}>{t("বিস্তারিত", "View details")}</Link>}
-      {!detail && saveSection && <button className="card-link block cursor-pointer" onClick={() => setSelected(entry)}>{t("সম্পাদনা করুন", "Edit")}</button>}
+      {saveSection && (!detail || catalogKind) && <button className="card-link block cursor-pointer" onClick={() => {
+        setSelected(entry); setPublished(undefined); setSaved(false);
+        requestAnimationFrame(() => document.getElementById("catalog-editor")?.scrollIntoView({ block: "start" }));
+      }}>{t("সম্পাদনা করুন", "Edit")}</button>}
+      {catalogKind && (entry.status === "open" || Boolean(entry.available)) && <Link className="card-link inline-block" href={catalogKind === "crop" ? `/crops?listing=${entry.id}` : `/inputs?product=${entry.id}`}>{t("প্রকাশিত তালিকা দেখুন", "View public listing")}</Link>}
       {current === "advisories" && detail && account.role === "officer" && status === "open" && <Action t={t} conflict={t("কেসটি আর খোলা নেই। নতুন আবেদনের তালিকা আবার দেখুন।", "This case is no longer open. Check the new cases list again.")} run={() => mutate(`/advisories/${entry.id}/claim`, "POST")}>{t("দায়িত্ব নিন", "Claim case")}</Action>}
       {current === "advisories" && detail && account.role === "officer" && status === "assigned" && <div className="mt-4"><Form t={t} definitions={[["message", "উত্তর", "Reply", "textarea"], ["resolve", "কেস নিষ্পত্তি করুন", "Resolve case", "checkbox"]]} submit={(values, submission) => mutate(`/advisories/${entry.id}/replies`, "POST", values, submission)} action={t("উত্তর পাঠান", "Send reply")} /></div>}
-      {current === "products" && account.role === "farmer" && <Purchase entry={entry} mutate={mutate} t={t} />}
+      {current === "products" && account.role === "farmer" && (Number(entry.stock) > 0
+        ? <Purchase entry={entry} mutate={mutate} t={t} />
+        : <p>{t("মজুত শেষ", "Out of stock")}</p>)}
       {current === "orders" && <div className="flex flex-wrap gap-2">{transition.map((next) => <Action key={next} t={t} run={() => mutate(`/orders/${entry.id}`, "PATCH", { status: next })}>{label(next, t)}</Action>)}</div>}
       {current === "orders" && <p>{t("মোট দাম", "Total")} ৳{number(entry.total ?? orderTotal(entry.price, entry.quantity), t)}</p>}
-      {current === "listings" && account.role === "company" && <details className="mt-3"><summary>{t("ক্রয়ের আগ্রহ জানান", "Send purchase enquiry")}</summary><p>{t("এটি কেবল ক্রয়ের আগ্রহ জানায়।", "This sends an expression of interest.")}</p><Form t={t} definitions={[["quantity", "প্রয়োজনীয় পরিমাণ", "Requested quantity", "decimal"], ["message", "বার্তা", "Message", "textarea"]]} submit={(values, submission) => mutate(`/listings/${entry.id}/enquiries`, "POST", values, submission)} action={t("আগ্রহ পাঠান", "Send enquiry")} /></details>}
+      {current === "listings" && account.role === "company" && <details open={detail && intent === "enquiry" ? true : undefined} className="mt-3"><summary>{t("ক্রয়ের আগ্রহ জানান", "Send purchase enquiry")}</summary><p>{t("এটি কেবল ক্রয়ের আগ্রহ জানায়।", "This sends an expression of interest.")}</p><Form t={t} definitions={[["quantity", "প্রয়োজনীয় পরিমাণ", "Requested quantity", "decimal"], ["message", "বার্তা", "Message", "textarea"]]} submit={(values, submission) => mutate(`/listings/${entry.id}/enquiries`, "POST", values, submission)} action={t("আগ্রহ পাঠান", "Send enquiry")} /></details>}
       {current === "enquiries" && detail && account.role === "farmer" && status === "pending" && <Form t={t} definitions={[["reply", "উত্তর", "Reply", "textarea"]]} submit={(values, submission) => mutate(`/enquiries/${entry.id}/reply`, "POST", values, submission)} action={t("উত্তর পাঠান", "Send reply")} />}
       {current === "users" && entry.role !== "admin" && <div className="flex flex-wrap gap-2">{adminActions.map((next) => <Action key={next} t={t} destructive={next !== "active"}
         confirmation={String(entry.name) + " (" + String(entry.email) + ") · " + (next === "active" ? t("অ্যাকাউন্ট চালু হবে।", "The account will become active.") : next === "rejected" ? t("আবেদন প্রত্যাখ্যাত হবে।", "The application will be rejected.") : t("অ্যাকাউন্ট ও চলতি সেশন বন্ধ হবে।", "The account and its current sessions will be disabled."))}
@@ -335,12 +357,21 @@ export default function Dashboard({ account, language, section, record, initialS
       <span className="service-icon"><SectionIcon size={24} aria-hidden="true" /></span>
       <h2>{label(current, t)}</h2>
       {current === "advisories" && !detail && account.role === "farmer" && !startNew && <Link className="primary !mt-0 gap-2" href={url("advisories&create=1")}><Plus size={18} aria-hidden="true" />{t("পরামর্শ চাইুন", "Request advice")}</Link>}
+      {catalogKind && !detail && !startNew && <Link className="primary !mt-0 gap-2" href={url(current + "&create=1")}><Plus size={18} aria-hidden="true" />{catalogAction}</Link>}
     </div>
       {detail && <Link href={url(current)} className="card-link">{t("তালিকায় ফিরুন", "Back to list")}</Link>}
       {saved && <div>
         <p role="status">{t("পরিবর্তন সংরক্ষিত হয়েছে।", "Changes saved.")}</p>
         {current === "products" && account.role === "farmer" && <Link className="card-link inline-block" href={url("orders")}>{t("আমার অর্ডার দেখুন", "View my orders")}</Link>}
         {current === "listings" && account.role === "company" && <Link className="card-link inline-block" href={url("enquiries")}>{t("পাঠানো আগ্রহ দেখুন", "View sent enquiries")}</Link>}
+      </div>}
+      {published && <div className="workspace-empty">
+        <p role="status">{catalogKind === "crop" ? t("আপনার ফসল প্রকাশিত হয়েছে", "Your crop listing has been published") : t("পণ্যটি প্রকাশিত হয়েছে", "Your product has been published")}</p>
+        <div className="flex flex-wrap gap-4">
+          <Link className="card-link" href={catalogKind === "crop" ? `/crops?listing=${published.id}` : `/inputs?product=${published.id}`}>{catalogKind === "crop" ? t("প্রকাশিত তালিকা দেখুন", "View public listing") : t("ক্রেতারা যেভাবে দেখবেন", "View as buyers see it")}</Link>
+          <Link className="card-link" href={url(current)}>{catalogKind === "crop" ? t("আমার ফসলের তালিকা", "My crop listings") : t("আমার পণ্যের তালিকা", "My products")}</Link>
+          <button className="card-link" onClick={() => setPublished(undefined)}>{catalogAction}</button>
+        </div>
       </div>}
       {error != null && <p role="alert" className="text-red-800">{localError(error, t)}</p>}
       {current === "system" ? <SystemStatus language={language} onExpired={onExpired} /> : current === "weather" ? <Weather language={language} /> : <>
@@ -361,13 +392,18 @@ export default function Dashboard({ account, language, section, record, initialS
           if (statusInput instanceof HTMLSelectElement) statusInput.value = "";
           setPage(1); setError(null); setLoading(true); setFilter("");
         }}>{t("ফিল্টার সরান", "Clear filters")}</button>}</form>}
-        {!detail && (saveSection || (current === "advisories" && account.role === "farmer")) && <details open={selected || startNew ? true : undefined} className="rounded-xl bg-white p-4">
-          <summary>{selected ? t("রেকর্ড সম্পাদনা", "Edit record") : current === "products" ? t("পণ্য যোগ করুন", "Add product") : current === "listings" ? t("ফসলের তালিকা দিন", "List a crop") : t("নতুন রেকর্ড", "New record")}</summary>
+        {catalogKind && (selected || (!detail && startNew && !published)) && <section className="dashboard-card" id="catalog-editor">
+          <h3 className="mb-4">{selected ? t("রেকর্ড সম্পাদনা", "Edit record") : catalogAction}</h3>
+          <CatalogForm key={selected?.id ?? "new"} kind={catalogKind} initial={selected} language={language} submit={saveCatalog} />
+          {selected && <button className="card-link" onClick={() => setSelected(undefined)}>{t("সম্পাদনা বাতিল", "Cancel editing")}</button>}
+        </section>}
+        {!catalogKind && !detail && (saveSection || (current === "advisories" && account.role === "farmer")) && <details open={selected || startNew ? true : undefined} className="rounded-xl bg-white p-4">
+          <summary>{selected ? t("রেকর্ড সম্পাদনা", "Edit record") : t("নতুন রেকর্ড", "New record")}</summary>
           <div className="my-3 max-w-xl"><Form key={selected?.id ?? "new"} definitions={formFields} t={t} initial={selected} action={t("সংরক্ষণ করুন", "Save")}
             submit={(values, submission) => mutate(
               (current === "prices" ? "/admin/prices" : apiPath) + (selected ? "/" + selected.id : ""),
               selected ? "PATCH" : "POST",
-              selected && current === "products" ? { ...values, expected_stock: selected.stock } : values,
+              values,
               selected ? undefined : submission,
             )} /></div>
           {selected && <button className="card-link" onClick={() => setSelected(undefined)}>{t("সম্পাদনা বাতিল", "Cancel editing")}</button>}
@@ -377,8 +413,8 @@ export default function Dashboard({ account, language, section, record, initialS
           <div className="quick-actions">
             <Link className="primary !mt-0 gap-2" href={url(firstAction[account.role][2])}><Plus size={18} aria-hidden="true" />{t(firstAction[account.role][0], firstAction[account.role][1])}</Link>
             {menu.includes("notices") && <Link className="secondary gap-2" href={url("notices&status=unread")}><Bell size={18} aria-hidden="true" />{t("অপঠিত নোটিফিকেশন", "Unread notifications")} · {number(overview.unread, t)}</Link>}
-            {account.role === "farmer" && <Link className="secondary gap-2" href={url("listings&create=1")}><Sprout size={18} aria-hidden="true" />{t("ফসলের তালিকা দিন", "List a crop")}</Link>}
-            {account.role === "vendor" && <Link className="secondary gap-2" href={url("products&create=1")}><Package size={18} aria-hidden="true" />{t("পণ্য যোগ করুন", "Add product")}</Link>}
+            {account.role === "farmer" && <Link className="secondary gap-2" href={url("listings&create=1")}><Sprout size={18} aria-hidden="true" />{t("বিক্রির জন্য ফসল তালিকাভুক্ত করুন", "List a crop for sale")}</Link>}
+            {account.role === "vendor" && <Link className="secondary gap-2" href={url("orders&status=placed")}><Package size={18} aria-hidden="true" />{t("আসা অর্ডার", "Incoming orders")}</Link>}
             {account.role === "admin" && <Link className="secondary gap-2" href={url("system")}><Activity size={18} aria-hidden="true" />{label("system", t)}</Link>}
           </div>
           {account.role === "officer" && <div className="flex flex-wrap gap-3">{["open", "assigned", "resolved"].map((status) => <Link key={status} className="secondary" href={url("advisories&status=" + status)}>{status === "assigned" ? t("আমার দায়িত্বে", "Assigned to me") : label(status, t)} · {number(overview.attention[status] ?? 0, t)}</Link>)}</div>}
