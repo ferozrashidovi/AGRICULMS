@@ -110,6 +110,7 @@ try {
   await other.goto("/account");
   await other.getByLabel("Demo role").selectOption("officer");
   await other.getByRole("button", { name: "Start demo" }).click();
+  await expect(other.getByText("Demo mode · Agricultural Officer", { exact: true })).toBeVisible();
   await other.goto("/account?section=advisories");
   await expect(other.getByText("ডেমো · আমন ধানের পাতা হলুদ")).toBeVisible();
   await expect(other.getByRole("heading", { name: topic })).toHaveCount(0);
