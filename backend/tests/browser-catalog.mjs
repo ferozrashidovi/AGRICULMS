@@ -99,7 +99,8 @@ async function publicChecks(page) {
   await page.goto("/inputs?category=machinery");
   await page.getByLabel("Search products").fill("Power tiller");
   await button(page, "Search").click();
-  const powerTiller = page.getByRole("link", { name: /Power tiller.*Demo data/ });
+  const powerTiller = page.getByRole("link", { name: /Power tiller/ });
+  await expect(powerTiller).toContainText("Demo listing");
   await expect(powerTiller).toContainText("135,000");
   await powerTiller.click();
   await expect(page.getByRole("heading", exact("Power tiller"))).toBeVisible();

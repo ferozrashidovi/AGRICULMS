@@ -69,6 +69,8 @@ export default function Home() {
             <Link href={updates}>{t("আবহাওয়া ও বাজারদর", "Weather and market prices")}</Link>
             <a href="#services">{t("কৃষি সেবা", "Farm services")}</a>
             <Link href="/crops">{t("ফসলের বাজার", "Crop market")}</Link>
+            <a href="#machinery">{t("কৃষিযন্ত্র বাজার", "Machinery Market")}</a>
+            <Link href="/account?section=center">{t("প্রশাসন কেন্দ্র", "Admin Center")}</Link>
             <AccountLinks />
           </ResponsiveNav>
           <div className="language-label">
@@ -109,6 +111,16 @@ export default function Home() {
                 <h3>{label}</h3><p>{summary}</p>
               </Link>
             ))}
+          </div>
+        </section>
+        <section id="machinery" className="wrap farm-section" aria-labelledby="machinery-title">
+          <div className="workspace-banner">
+            <span className="service-icon" data-kind="supplies"><ShoppingBasket size={24} aria-hidden="true" /></span>
+            <h2 id="machinery-title">{t("কৃষিযন্ত্র বাজার", "Machinery Market")}</h2>
+            <div className="quick-actions">
+              <Link className="primary !mt-0" href="/inputs?category=machinery">{t("যন্ত্রপাতি দেখুন", "Browse machinery")}</Link>
+              <Link className="secondary" href="/account?section=products&create=1&intent=machinery">{t("যন্ত্রপাতির বিজ্ঞাপন দিন", "Advertise machinery")}</Link>
+            </div>
           </div>
         </section>
         <RecentCrops language={language} />

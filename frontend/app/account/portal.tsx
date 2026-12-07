@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { api, ApiError, type Account, type Role } from "../workspace-api";
 import Dashboard from "./dashboard";
+import OwnerCenter from "./owner-center";
 import { useLanguage } from "../use-language";
 
 const roles: Record<Role, [string, string]> = {
@@ -24,6 +25,7 @@ export default function AccountPortal() {
   const intendedRole = intent === "enquiry" ? "company" : section === "products" && create ? "vendor"
     : (section === "listings" && create) || intent === "order" ? "farmer" : null;
   const register = mode === "register";
+  const center = section === "center";
   const alternateMode = new URLSearchParams(params.toString());
   if (register) alternateMode.delete("mode");
   else alternateMode.set("mode", "register");
@@ -33,6 +35,9 @@ export default function AccountPortal() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
+  const [sessionUnavailable, setSessionUnavailable] = useState(false);
+  const needsRole = intendedRole && (account?.role !== intendedRole ||
+    (account.demo_mode && intent === "enquiry" && params.get("source") === "public"));
   const t = (bn: string, en: string) => language === "bn" ? bn : en;
   const onExpired = useCallback(() => {
     setAccount(null);
@@ -44,11 +49,44 @@ export default function AccountPortal() {
     api<Account>("/me")
       .then((user) => { if (mounted) setAccount(user); })
       .catch((failure) => {
-        if (mounted && (!(failure instanceof ApiError) || failure.status !== 401)) setError(failure);
+        if (mounted && (!(failure instanceof ApiError) || failure.status !== 401)) {
+          setError(failure);
+          setSessionUnavailable(true);
+        }
       })
       .finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
   }, []);
+
+  useEffect(() => {
+    const changed = (event: StorageEvent) => { if (event.key === "agriculms-session-change") window.location.reload(); };
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener("storage", changed);
+    window.addEventListener("pageshow", restored);
+    return () => { window.removeEventListener("storage", changed); window.removeEventListener("pageshow", restored); };
+  }, []);
+
+  function announceSession() {
+    localStorage.setItem("agriculms-session-change", String(Date.now()));
+  }
+
+  async function switchRole(role: Role, stay = false) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api<{listing_id:number} | undefined>("/owner/role", "POST", {
+        role, ...(stay && role === "company" && record && /^\d+$/.test(record) ? {listing_id:Number(record)} : {}),
+      });
+      announceSession();
+      const destination = result?.listing_id ? `/account?section=listings&record=${result.listing_id}&intent=enquiry` : window.location.href;
+      window.location.replace(stay ? destination : role === "admin" ? "/account?section=center" : "/account?section=overview");
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) onExpired();
+      else setError(failure);
+      setBusy(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,11 +95,12 @@ export default function AccountPortal() {
     setError(null);
     const values = Object.fromEntries(new FormData(event.currentTarget));
     try {
-      const user = await api<Account>(account ? "/profile" : register ? "/register" : "/login", account ? "PATCH" : "POST", { ...values, locale: language });
+      const user = await api<Account>(account ? "/profile" : register ? "/register" : "/login", account ? "PATCH" : "POST", { ...values, locale: language, remember: values.remember === "on" });
+      if (!account) announceSession();
       setAccount(user);
       setSaved(Boolean(account));
     } catch (failure) {
-      if (failure instanceof ApiError && account && [401, 419].includes(failure.status)) setAccount(null);
+      if (failure instanceof ApiError && account && failure.status === 401) onExpired();
       setError(failure);
     } finally {
       setBusy(false);
@@ -73,9 +112,10 @@ export default function AccountPortal() {
     setError(null);
     try {
       await api("/logout", "POST");
+      announceSession();
       setAccount(null);
     } catch (failure) {
-      if (failure instanceof ApiError && [401, 419].includes(failure.status)) setAccount(null);
+      if (failure instanceof ApiError && failure.status === 401) setAccount(null);
       else setError(failure);
     } finally {
       setBusy(false);
@@ -111,16 +151,18 @@ export default function AccountPortal() {
         {loading ? <p role="status">{t("লোড হচ্ছে…", "Loading…")}</p> : <>
           {error != null && <p role="alert" className="!text-red-800">
             {error instanceof ApiError
-              ? ([401, 419].includes(error.status) ? t("সেশন শেষ হয়েছে। আবার লগইন করুন।", "Your session expired. Sign in again.") : error.message)
+              ? (error.status === 401 ? t("সেশন শেষ হয়েছে। আবার লগইন করুন।", "Your session expired. Sign in again.") : error.message)
               : t("সার্ভারে সংযোগ করা যাচ্ছে না।", "Could not connect to the server.")}
           </p>}
           {account && <p className="status-pill" data-tone={account.status === "active" ? undefined : account.status === "pending" ? "pending" : "danger"}>{t(...roles[account.role])} · {account.status === "active" ? t("সক্রিয়", "Active") : account.status === "pending" ? t("অনুমোদনের অপেক্ষায়", "Awaiting approval") : account.status === "rejected" ? t("আবেদন প্রত্যাখ্যাত", "Application rejected") : t("স্থগিত", "Suspended")}</p>}
           {saved && <p role="status">{t("প্রোফাইল সংরক্ষিত হয়েছে।", "Profile saved.")}</p>}
-          {(!account || section === "profile") && <form key={account ? account.id : String(register)} onSubmit={submit} className="mt-4 grid w-full gap-3">
+          {sessionUnavailable && <button className="secondary" onClick={() => window.location.reload()}>{t("আবার চেষ্টা করুন", "Retry connection")}</button>}
+          {(!account || section === "profile") && !sessionUnavailable && <form key={account ? account.id : String(register)} onSubmit={submit} className="mt-4 grid w-full gap-3">
             {(register || account) && field("name", t("নাম", "Name"), "text", account?.name)}
             {!account && field("email", t("ইমেইল", "Email"), "email")}
             {account && <p>{account.email}</p>}
             {!account && field("password", t("পাসওয়ার্ড", "Password"), "password")}
+            {!account && !register && <label className="flex items-center gap-2"><input name="remember" type="checkbox" />{t("আমাকে মনে রাখুন", "Remember me")}</label>}
             {register && !account && <label className="grid gap-1">
               {t("অ্যাকাউন্টের ধরন", "Account type")}
               <select className="account-input" name="role" defaultValue={intendedRole ?? "farmer"}>
@@ -132,7 +174,7 @@ export default function AccountPortal() {
             </button>
           </form>}
           {account ? <button className="card-link cursor-pointer" type="button" disabled={busy} onClick={logout}>{t("লগআউট", "Sign out")}</button> :
-            <Link className="card-link" href={alternateMode.size ? `/account?${alternateMode}` : "/account"}>
+            !center && !sessionUnavailable && <Link className="card-link" href={alternateMode.size ? `/account?${alternateMode}` : "/account"}>
               {register ? t("আগেই অ্যাকাউন্ট আছে? লগইন করুন", "Already have an account? Sign in") : t("নতুন অ্যাকাউন্ট খুলুন", "Create an account")}
             </Link>}
         </>}
@@ -140,9 +182,17 @@ export default function AccountPortal() {
       {account?.status === "pending" && <p className="mt-4 dashboard-card" role="status">{account.role === "vendor"
         ? t("প্রশাসক আপনার বিক্রেতা অ্যাকাউন্ট অনুমোদন করলে পণ্য প্রকাশ করতে পারবেন। অনুমোদনের পর এই পেজে ফিরুন।", "You can publish products once an administrator approves your vendor account. Return to this page after approval.")
         : t("প্রশাসকের অনুমোদনের পর আপনার কাজের পেজে ফিরুন।", "Return to your work page after an administrator approves your account.")}</p>}
-      {account?.status === "active" && intendedRole && account.role !== intendedRole && <p className="mt-4 dashboard-card" role="status">
-        {t("এই কাজের জন্য যে অ্যাকাউন্ট প্রয়োজন", "Account type required for this action")} · {t(...roles[intendedRole])}</p>}
-      {account?.status === "active" && <Dashboard key={section + ":" + record + ":" + status + ":" + create + ":" + intent} account={account} language={language} section={section} record={record} initialStatus={status} startNew={create} intent={intent} onExpired={onExpired} />}
+      {account?.demo_mode && <div className="mt-4 dashboard-card flex flex-wrap items-center gap-3" role="status">
+        <strong>{t("ডেমো মোড", "Demo mode")} · {t(...roles[account.role])}</strong>
+        <button className="secondary" disabled={busy} onClick={() => switchRole("admin")}>{t("প্রশাসনে ফিরুন", "Return to administration")}</button>
+      </div>}
+      {account?.status === "active" && intendedRole && needsRole && <div className="mt-4 dashboard-card" role="status">
+        <p>{t("এই কাজের জন্য যে অ্যাকাউন্ট প্রয়োজন", "Account type required for this action")} · {t(...roles[intendedRole])}</p>
+        {account.owner_access && <button className="secondary mt-2" disabled={busy} onClick={() => switchRole(intendedRole, true)}>{t(...roles[intendedRole])} · {t("ডেমো মোডে খুলুন", "Open in demo mode")}</button>}
+      </div>}
+      {account && center && !account.owner_access && <p role="status" className="mt-4 dashboard-card">{t("প্রশাসন কেন্দ্র শুধু অনুমোদিত মালিকের জন্য।", "The Admin Center is available to the authorized owner.")}</p>}
+      {account?.status === "active" && center && account.owner_access && !account.demo_mode && <OwnerCenter language={language} roles={roles} switchRole={switchRole} busy={busy} />}
+      {account?.status === "active" && !center && !needsRole && <Dashboard key={account.id + ":" + section + ":" + record + ":" + status + ":" + create + ":" + intent} account={account} language={language} section={section} record={record} initialStatus={status} startNew={create} intent={intent} onExpired={onExpired} />}
     </main>
   );
 }

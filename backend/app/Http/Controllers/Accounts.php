@@ -38,20 +38,28 @@ class Accounts extends Controller
     public function login(Request $request)
     {
         abort_unless($request->hasSession(), 403);
-        $data = $request->validate(['email' => 'required|email|max:254', 'password' => 'required|string|max:72']);
+        $data = $request->validate(['email' => 'required|email|max:254', 'password' => 'required|string|max:72', 'remember' => 'sometimes|boolean']);
+        $remember = (bool) ($data['remember'] ?? false);
+        unset($data['remember']);
         $data['email'] = strtolower($data['email']);
         $guard = Auth::guard('web');
-        if (! $guard->attempt($data)) {
+        if (! $guard->attempt($data + ['demo_owner_id' => null], $remember)) {
             throw ValidationException::withMessages(['email' => [__('auth.failed')]]);
         }
         $request->session()->regenerate();
+        $request->session()->forget('demo_profile_id');
 
-        return $guard->user()->only(self::FIELDS);
+        $request->setUserResolver(fn () => $guard->user());
+
+        return $this->me($request);
     }
 
     public function me(Request $request): array
     {
-        return $request->user()->only(self::FIELDS);
+        return $request->user()->only(self::FIELDS) + [
+            'owner_access' => (bool) ($request->attributes->get('workspace_owner') ?? $request->user())->is_owner,
+            'demo_mode' => $request->attributes->has('workspace_owner'),
+        ];
     }
 
     public function profile(Request $request)

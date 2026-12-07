@@ -52,8 +52,9 @@ export function upazilaLabel(value: string, language: Language, demo: boolean) {
   return demo && language === "bn" ? sampleUpazilas[value] ?? value : value;
 }
 
-export function DemoBadge({ language }: { language: Language }) {
-  return <span className="status-pill" data-tone="pending">{language === "bn" ? "ডেমো তথ্য" : "Demo data"}</span>;
+export function DemoBadge({ language, listing = false }: { language: Language; listing?: boolean }) {
+  const labels = listing ? ["ডেমো বিজ্ঞাপন", "Demo listing"] : ["ডেমো তথ্য", "Demo data"];
+  return <span className="status-pill" data-tone="pending">{labels[Number(language === "en")]}</span>;
 }
 
 export function CropOptions({ language, all = true }: { language: Language; all?: boolean }) {

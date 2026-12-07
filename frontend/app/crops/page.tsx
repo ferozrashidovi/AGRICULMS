@@ -64,7 +64,7 @@ function CropDetails({ id, language }: { id: string; language: Language }) {
       <p>{t("প্রত্যাশিত একক দাম", "Asking price per unit")} · ৳{localNumber(data.price, language)} / {unit}</p>
       {data.total && <p>{t("মোট চাওয়া মূল্য", "Total asking price")} · ৳{localTotal(data.total, language)}</p>}
       <p>{t("প্রাপ্যতার তারিখ", "Available from")} · <time dateTime={data.available_on}>{localDate(data.available_on, language)}</time></p>
-      <Link className="primary justify-self-start" href={`/account?section=listings&record=${data.id}&intent=enquiry`}>{t("ক্রয়ের আগ্রহ জানান", "Send purchase enquiry")}</Link>
+      <Link className="primary justify-self-start" href={`/account?section=listings&record=${data.id}&intent=enquiry&source=public`}>{t("ক্রয়ের আগ্রহ জানান", "Send purchase enquiry")}</Link>
     </article>}
   </>;
 }

@@ -35,7 +35,10 @@ class PublicCatalog
 
     public static function visibleOwners(string $role): Builder
     {
-        return DB::table('users')->where('role', $role)->where('status', 'active')->select('id');
+        $owner = request()->attributes->get('workspace_owner');
+
+        return DB::table('users')->where('role', $role)->where('status', 'active')
+            ->where('demo_owner_id', $owner?->id)->select('id');
     }
 
     public static function publicSamples(Builder $query): Builder

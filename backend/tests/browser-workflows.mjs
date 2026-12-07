@@ -33,7 +33,7 @@ async function capture(page, filename) {
 execFileSync(".tools/php/php.exe", [], { input: fixture, env: {
   ...process.env, DB_DATABASE:"agriculms_test",
   BROWSER_FIXTURES: JSON.stringify(profiles.flatMap(({name}) => Object.entries(roles).map(([role,label]) => ({
-    name:label, email:`${role}-${name}-${tag}@agriculms.test`, password, role, status:"active", is_demo:true,
+    name:label, email:`${role}-${name}-${tag}@agriculms.test`, password, role, status:"active", is_demo:role !== "vendor",
   })).concat({name:"অনুমোদনের পরীক্ষা", email:`pending-${name}-${tag}@agriculms.test`, password, role:"officer", status:"pending", is_demo:true}))),
 }});
 const browser = await chromium.launch(process.env.BROWSER_CHANNEL ? {channel:process.env.BROWSER_CHANNEL} : {});
@@ -179,12 +179,17 @@ for (const {name,...options} of profiles) {
     console.log(name+": advisory and notification passed");
 
     stage="marketplace order";
-    const product="পরীক্ষার কোদাল "+suffix;
+    const product="পরীক্ষার সেচ পাম্প "+suffix;
     await go(vendor,"কৃষি উপকরণ");
     await linkIn(vendor, "পণ্য বা কৃষিযন্ত্র যোগ করুন").click();
     await fill(vendor,{name:product,description:"ডেমো পণ্য",area:"নারায়ণগঞ্জ",price:"50.25",stock:"5"});
+    await vendor.locator('select[name="category"]').selectOption("machinery");
+    await vendor.locator('select[name="condition"]').selectOption("new");
     await action(vendor,"পণ্য প্রকাশ করুন").click();
     await expect(vendor.getByText("পণ্যটি প্রকাশিত হয়েছে",{exact:true})).toBeVisible();
+    const publicProduct = await linkIn(vendor,"ক্রেতারা যেভাবে দেখবেন").getAttribute("href");
+    await home.goto(publicProduct);
+    await expect(home.getByRole("heading",exact(product))).toBeVisible();
     await expect(article(vendor,product)).toContainText("মজুত · ৫");
     await go(farmer,"কৃষি উপকরণ");
     const item=article(farmer,product);
@@ -264,16 +269,17 @@ for (const {name,...options} of profiles) {
     await admin.unroute("http://127.0.0.1:8100/api/admin/system");
     await go(admin,"বাজারদর");
     const quote="পরীক্ষার আলু "+suffix, source="ডেমো উৎস "+suffix;
+    const observedOn = new Intl.DateTimeFormat("sv-SE", { timeZone:"Asia/Dhaka", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date());
     const quotePanel=admin.locator("details").filter({hasText:"নতুন রেকর্ড"});
     await quotePanel.locator("summary").click();
-    await fill(quotePanel,{product:quote,market:"নারায়ণগঞ্জ",unit:"কেজি",price:"28.50",observed_on:"2026-12-05",source});
+    await fill(quotePanel,{product:quote,market:"নারায়ণগঞ্জ",unit:"কেজি",price:"28.50",observed_on:observedOn,source});
     await quotePanel.locator('[name="is_demo"]').check();
     await action(quotePanel,"সংরক্ষণ করুন").click();
     await expect(article(admin,quote)).toContainText(source);
     await home.goto("/updates");
     const publicQuote=home.getByRole("listitem").filter({has:home.getByRole("heading",exact(quote))});
     await expect(publicQuote).toContainText(source);
-    await expect(publicQuote.locator("time")).toHaveAttribute("datetime","2026-12-05");
+    await expect(publicQuote.locator("time")).toHaveAttribute("datetime",observedOn);
     await expect(publicQuote).toContainText("ডেমো তথ্য");
     await layout(home);
     console.log(name+": admin approval and public demo market price passed");

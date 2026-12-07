@@ -42,6 +42,8 @@ abstract class Records extends Controller
 
     protected function activity(int $user, string $action, int $record): void
     {
-        DB::table('activity')->insert(['user_id' => $user, 'action' => $action, 'record_id' => $record, 'created_at' => now()]);
+        $owner = request()->attributes->get('workspace_owner');
+        DB::table('activity')->insert(['user_id' => $user, 'action' => $action, 'record_id' => $record, 'created_at' => now(),
+            'owner_id' => $owner?->id, 'demo_role' => $owner ? request()->user()->role : null]);
     }
 }

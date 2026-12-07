@@ -52,7 +52,7 @@ class Marketplace extends Records
         $query = DB::table('products')->latest('id');
         $request->user()->role === 'vendor'
             ? $query->where('vendor_id', $id)
-            : $query->where('available', true)->whereIn('vendor_id', DB::table('users')->where('status', 'active')->select('id'));
+            : $query->where('available', true)->whereIn('vendor_id', PublicCatalog::visibleOwners('vendor'));
         if ($request->user()->role === 'vendor' && $request->query('status') === 'low') {
             $query->where('available', true)->where('stock', '<=', 5);
         }
@@ -90,7 +90,12 @@ class Marketplace extends Records
             'photo' => PublicCatalog::photoRules(),
         ]);
         if ($product === null) {
-            return response()->json($this->create('products', $data + ['vendor_id' => $id, 'is_demo' => $request->user()->is_demo]), 201);
+            $record = $this->create('products', $data + ['vendor_id' => $id, 'is_demo' => $request->user()->is_demo]);
+            if ($request->attributes->has('workspace_owner')) {
+                $this->activity($id, 'demo.product.published', $record->id);
+            }
+
+            return response()->json($record, 201);
         }
 
         return DB::transaction(function () use ($product, $id, $data, $request) {
@@ -153,7 +158,7 @@ class Marketplace extends Records
             $product = $this->row('products', $data['product_id'], true);
             abort_unless($product->available && $product->stock >= $data['quantity']
                 && (float) $product->price === (float) $data['price']
-                && $this->row('users', $product->vendor_id)->status === 'active', 409);
+                && PublicCatalog::visibleOwners('vendor')->where('id', $product->vendor_id)->exists(), 409);
             DB::table('products')->where('id', $product->id)->decrement('stock', $data['quantity'], ['updated_at' => now()]);
             $order = $this->create('orders', [
                 'farmer_id' => $id, 'vendor_id' => $product->vendor_id, 'product_id' => $product->id,

@@ -3,7 +3,9 @@
 use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 
 Artisan::command('agriculms:migrate', function (): int {
     $database = DB::connection();
@@ -36,6 +38,40 @@ Artisan::command('agriculms:admin {email}', function (): int {
     ])->validate();
     (new User)->forceFill($data + ['name' => 'Administrator', 'role' => 'admin', 'status' => 'active'])->save();
     $this->info('Administrator created.');
+
+    return 0;
+});
+
+Artisan::command('agriculms:owner {email}', function (): int {
+    $email = strtolower(trim($this->argument('email')));
+    Validator::make(['email' => $email], ['email' => 'required|email|max:254'])->validate();
+    $existing = User::query()->where('email', $email)->first();
+    $previousHash = $existing?->password;
+    if ($existing && ($existing->is_demo || ! Hash::check(
+        (string) $this->secret('Current AGRICULMS password', fallback: false), $previousHash
+    ))) {
+        $this->error('Account ownership could not be verified.');
+
+        return 1;
+    }
+    $password = $this->secret('New AGRICULMS password (12–72 characters)', fallback: false);
+    $confirmation = $this->secret('Confirm new AGRICULMS password', fallback: false);
+    Validator::make(['password' => $password, 'password_confirmation' => $confirmation], [
+        'password' => 'required|string|min:12|max:72|confirmed',
+    ])->validate();
+    DB::transaction(function () use ($email, $previousHash, $password) {
+        $owner = User::query()->where('email', $email)->lockForUpdate()->first();
+        if ($owner?->password !== $previousHash) {
+            throw new RuntimeException('The account changed. Run the command again.');
+        }
+        $owner ??= new User(['name' => 'AGRICULMS Owner', 'email' => $email]);
+        $owner->forceFill([
+            'password' => $password, 'role' => 'admin', 'status' => 'active',
+            'is_owner' => true, 'remember_token' => Str::random(60),
+        ])->save();
+        DB::table('sessions')->where('user_id', $owner->id)->delete();
+    });
+    $this->info('Owner access provisioned.');
 
     return 0;
 });

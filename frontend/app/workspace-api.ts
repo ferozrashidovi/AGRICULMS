@@ -3,7 +3,7 @@ const origin = process.env.NEXT_PUBLIC_STATIC_EXPORT === "1"
   : process.env.NEXT_PUBLIC_API_ORIGIN ?? "http://127.0.0.1:8000";
 
 export type Role = "farmer" | "officer" | "vendor" | "company" | "admin";
-export type Account = { id: number; name: string; email: string; role: Role; status: string; locale: "bn" | "en" };
+export type Account = { id: number; name: string; email: string; role: Role; status: string; locale: "bn" | "en"; owner_access?: boolean; demo_mode?: boolean };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public fields: Record<string, string[]> = {}) {
@@ -33,7 +33,7 @@ export async function api<T>(path: string, method = "GET", data?: object, submis
     if (submission) headers["X-Submission-Id"] = submission;
   }
   const response = await fetch(origin + "/api" + path, {
-    method, headers, credentials: "include", cache: "no-store",
+    method, headers, credentials: "include", cache: "no-store", referrerPolicy: "strict-origin-when-cross-origin",
     body: data ? JSON.stringify(data) : undefined,
     ...options,
   });

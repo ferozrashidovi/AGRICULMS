@@ -114,6 +114,9 @@ class CropMarket extends Records
         }
         if ($listing === null) {
             $record = $this->create('crop_listings', $data + ['farmer_id' => $id, 'is_demo' => $request->user()->is_demo]);
+            if ($request->attributes->has('workspace_owner')) {
+                $this->activity($id, 'demo.crop.published', $record->id);
+            }
 
             return $this->savedListing($record, 201);
         }
@@ -143,6 +146,7 @@ class CropMarket extends Records
 
         return DB::transaction(function () use ($listing, $id, $data) {
             $crop = $this->row('crop_listings', $listing, true);
+            abort_unless(PublicCatalog::visibleOwners('farmer')->where('id', $crop->farmer_id)->exists(), 409);
             abort_unless($crop->status === 'open' && $this->row('users', $crop->farmer_id)->status === 'active', 409);
             if ((float) $data['quantity'] > (float) $crop->quantity) {
                 $message = app()->isLocale('bn')

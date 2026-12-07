@@ -4,7 +4,9 @@ use App\Http\Controllers\Accounts;
 use App\Http\Controllers\Advisories;
 use App\Http\Controllers\CropMarket;
 use App\Http\Controllers\Marketplace;
+use App\Http\Controllers\OwnerCenter;
 use App\Http\Controllers\Workspace;
+use App\Http\Middleware\OwnerDemo;
 use App\Http\Middleware\ReplayFormSubmission;
 use App\Http\Middleware\ThrottleWeather;
 use Illuminate\Support\Facades\Route;
@@ -30,7 +32,9 @@ Route::withoutMiddleware(EnsureFrontendRequestsAreStateful::class)->group(functi
     Route::get('/public/inputs/{product}', [Marketplace::class, 'publicProduct']);
 });
 
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', OwnerDemo::class])->group(function () {
+    Route::get('/owner', [OwnerCenter::class, 'index']);
+    Route::post('/owner/role', [OwnerCenter::class, 'switch'])->block();
     Route::get('/me', [Accounts::class, 'me']);
     Route::patch('/profile', [Accounts::class, 'profile']);
     Route::post('/logout', [Accounts::class, 'logout']);

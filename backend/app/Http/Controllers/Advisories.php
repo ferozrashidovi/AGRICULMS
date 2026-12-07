@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\PublicCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -13,7 +14,8 @@ class Advisories extends Records
         $query = DB::table('advisories');
         $request->user()->role === 'farmer'
             ? $query->where('farmer_id', $id)
-            : $query->where(fn ($scope) => $scope->where('status', 'open')->orWhere('officer_id', $id));
+            : $query->whereIn('farmer_id', PublicCatalog::visibleOwners('farmer'))
+                ->where(fn ($scope) => $scope->where('status', 'open')->orWhere('officer_id', $id));
 
         $totals = (clone $query)->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
         $summary = [];
@@ -41,6 +43,9 @@ class Advisories extends Records
             'title' => 'required|string|max:200', 'description' => 'required|string|max:4000',
         ]);
         $case = $this->create('advisories', $data + ['farmer_id' => $id, 'is_demo' => $request->user()->is_demo]);
+        if ($request->attributes->has('workspace_owner')) {
+            $this->activity($id, 'demo.advisory.created', $case->id);
+        }
 
         return response()->json($case, 201);
     }
@@ -51,7 +56,8 @@ class Advisories extends Records
         $record = $this->row('advisories', $case);
         abort_unless($request->user()->role === 'farmer'
             ? $record->farmer_id === $id
-            : ($record->officer_id === $id || $record->status === 'open'), 403);
+            : (($record->officer_id === $id || $record->status === 'open')
+                && PublicCatalog::visibleOwners('farmer')->where('id', $record->farmer_id)->exists()), 403);
         $record->replies = DB::table('advisory_replies')->where('advisory_id', $case)->orderBy('id')->get();
 
         return response()->json($record);
@@ -61,8 +67,12 @@ class Advisories extends Records
     {
         $id = $this->allow($request, 'officer');
         $updated = DB::table('advisories')->where('id', $case)->where('status', 'open')
+            ->whereIn('farmer_id', PublicCatalog::visibleOwners('farmer'))
             ->whereNull('officer_id')->update(['officer_id' => $id, 'status' => 'assigned', 'updated_at' => now()]);
         abort_unless($updated === 1, 409);
+        if ($request->attributes->has('workspace_owner')) {
+            $this->activity($id, 'demo.advisory.claimed', $case);
+        }
 
         return response()->json($this->row('advisories', $case));
     }

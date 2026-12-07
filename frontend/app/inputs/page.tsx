@@ -41,7 +41,7 @@ function ProductDetails({ id, language }: { id: string; language: Language }) {
     {data && <article className="dashboard-card mt-4 grid max-w-2xl gap-2 break-words">
       <ProductPicture product={data} />
       <h2>{(language === "bn" && data.name_bn) || data.name}</h2>
-      {data.is_demo && <DemoBadge language={language} />}
+      {data.is_demo && <DemoBadge language={language} listing={data.category === "machinery"} />}
       <p>{catalogLabel(categories, data.category, language)}{data.area && " · " + placeLabel(data.area, language)}</p>
       <p>{t("প্রতি একক দাম", "Unit price")} · ৳{localNumber(data.price, language)} / {catalogLabel(units, data.unit, language)}</p>
       <Stock product={data} language={language} />
@@ -83,7 +83,7 @@ function ProductList({ language, initialCategory }: { language: Language; initia
           <p>{catalogLabel(categories, product.category, language)}{product.area && " · " + placeLabel(product.area, language)}</p>
           <p>৳{localNumber(product.price, language)} / {catalogLabel(units, product.unit, language)}</p>
           <Stock product={product} language={language} />
-          {product.is_demo && <DemoBadge language={language} />}
+          {product.is_demo && <DemoBadge language={language} listing={product.category === "machinery"} />}
           <span className="card-link">{t("বিস্তারিত দেখুন", "View details")}</span>
         </Link>
       </li>)}
@@ -99,7 +99,7 @@ function InputsPage() {
   const [language, setLanguage] = useLanguage();
   return <main className="wrap min-h-screen py-8" lang={language}>
     <CatalogHeader language={language} setLanguage={setLanguage} />
-    <h1 className="!text-4xl">{language === "bn" ? "কৃষি উপকরণ ও যন্ত্রপাতি" : "Farm inputs and machinery"}</h1>
+    <h1 className="!text-4xl">{category === "machinery" ? (language === "bn" ? "কৃষিযন্ত্র বাজার" : "Machinery Market") : (language === "bn" ? "কৃষি উপকরণ ও যন্ত্রপাতি" : "Farm inputs and machinery")}</h1>
     {record && /^\d{1,18}$/.test(record) ? <ProductDetails key={record} id={record} language={language} />
       : <ProductList key={category} language={language} initialCategory={Object.hasOwn(categories, category) ? category : ""} />}
   </main>;

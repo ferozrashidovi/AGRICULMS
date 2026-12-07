@@ -88,7 +88,7 @@ class Workspace extends Records
         }
 
         $attention = match ($role) {
-            'officer' => ['open' => DB::table('advisories')->where('status', 'open')->count(),
+            'officer' => ['open' => DB::table('advisories')->where('status', 'open')->whereIn('farmer_id', PublicCatalog::visibleOwners('farmer'))->count(),
                 'assigned' => DB::table('advisories')->where('officer_id', $id)->where('status', 'assigned')->count(),
                 'resolved' => DB::table('advisories')->where('officer_id', $id)->where('status', 'resolved')->count()],
             'vendor' => ['low' => DB::table('products')->where('vendor_id', $id)->where('stock', '<=', 5)->where('available', true)->count()],
@@ -145,6 +145,7 @@ class Workspace extends Records
 
         return DB::transaction(function () use ($admin, $user, $status) {
             $record = User::query()->lockForUpdate()->findOrFail($user);
+            abort_if($record->is_owner || $record->demo_owner_id !== null, 403);
             abort_if($record->role === 'admin', 403);
             $next = ['pending' => ['active', 'rejected'], 'active' => ['suspended'], 'suspended' => ['active'], 'rejected' => ['active']];
             abort_unless(in_array($status, $next[$record->status] ?? [], true), 409);

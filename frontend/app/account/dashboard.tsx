@@ -251,7 +251,7 @@ export default function Dashboard({ account, language, section, record, initialS
   const mutate: Mutation = async (path, method, body, submission) => {
     try { await api(path, method, body, submission); }
     catch (failure) {
-      if (failure instanceof ApiError && [401, 419].includes(failure.status)) onExpired();
+      if (failure instanceof ApiError && failure.status === 401) onExpired();
       throw failure;
     }
     setSaved(true); setSelected(undefined); setRevision((value) => value + 1);
@@ -277,7 +277,7 @@ export default function Dashboard({ account, language, section, record, initialS
       setSelected(undefined);
       setRevision((value) => value + 1);
     } catch (failure) {
-      if (failure instanceof ApiError && [401, 419].includes(failure.status)) onExpired();
+      if (failure instanceof ApiError && failure.status === 401) onExpired();
       throw failure;
     }
   }
@@ -320,7 +320,7 @@ export default function Dashboard({ account, language, section, record, initialS
         setSelected(entry); setPublished(undefined); setSaved(false);
         requestAnimationFrame(() => document.getElementById("catalog-editor")?.scrollIntoView({ block: "start" }));
       }}>{t("সম্পাদনা করুন", "Edit")}</button>}
-      {catalogKind && (entry.status === "open" || Boolean(entry.available)) && <Link className="card-link inline-block" href={catalogKind === "crop" ? `/crops?listing=${entry.id}` : `/inputs?product=${entry.id}`}>{t("প্রকাশিত তালিকা দেখুন", "View public listing")}</Link>}
+      {catalogKind && !account.demo_mode && (entry.status === "open" || Boolean(entry.available)) && <Link className="card-link inline-block" href={catalogKind === "crop" ? `/crops?listing=${entry.id}` : `/inputs?product=${entry.id}`}>{t("প্রকাশিত তালিকা দেখুন", "View public listing")}</Link>}
       {current === "advisories" && detail && account.role === "officer" && status === "open" && <Action t={t} conflict={t("কেসটি আর খোলা নেই। নতুন আবেদনের তালিকা আবার দেখুন।", "This case is no longer open. Check the new cases list again.")} run={() => mutate(`/advisories/${entry.id}/claim`, "POST")}>{t("দায়িত্ব নিন", "Claim case")}</Action>}
       {current === "advisories" && detail && account.role === "officer" && status === "assigned" && <div className="mt-4"><Form t={t} definitions={[["message", "উত্তর", "Reply", "textarea"], ["resolve", "কেস নিষ্পত্তি করুন", "Resolve case", "checkbox"]]} submit={(values, submission) => mutate(`/advisories/${entry.id}/replies`, "POST", values, submission)} action={t("উত্তর পাঠান", "Send reply")} /></div>}
       {current === "products" && account.role === "farmer" && (Number(entry.stock) > 0
@@ -368,7 +368,7 @@ export default function Dashboard({ account, language, section, record, initialS
       {published && <div className="workspace-empty">
         <p role="status">{catalogKind === "crop" ? t("আপনার ফসল প্রকাশিত হয়েছে", "Your crop listing has been published") : t("পণ্যটি প্রকাশিত হয়েছে", "Your product has been published")}</p>
         <div className="flex flex-wrap gap-4">
-          <Link className="card-link" href={catalogKind === "crop" ? `/crops?listing=${published.id}` : `/inputs?product=${published.id}`}>{catalogKind === "crop" ? t("প্রকাশিত তালিকা দেখুন", "View public listing") : t("ক্রেতারা যেভাবে দেখবেন", "View as buyers see it")}</Link>
+          <Link className="card-link" href={account.demo_mode ? url(current, published.id) : catalogKind === "crop" ? `/crops?listing=${published.id}` : `/inputs?product=${published.id}`}>{account.demo_mode ? t("ডেমো রেকর্ড দেখুন", "View demo record") : catalogKind === "crop" ? t("প্রকাশিত তালিকা দেখুন", "View public listing") : t("ক্রেতারা যেভাবে দেখবেন", "View as buyers see it")}</Link>
           <Link className="card-link" href={url(current)}>{catalogKind === "crop" ? t("আমার ফসলের তালিকা", "My crop listings") : t("আমার পণ্যের তালিকা", "My products")}</Link>
           <button className="card-link" onClick={() => setPublished(undefined)}>{catalogAction}</button>
         </div>

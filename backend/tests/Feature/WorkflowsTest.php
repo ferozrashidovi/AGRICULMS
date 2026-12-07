@@ -52,6 +52,56 @@ class WorkflowsTest extends TestCase
         $this->actingAs($admin)->patchJson("/api/admin/users/$id", ['status' => 'active'])->assertOk();
     }
 
+    public function test_owner_switches_dedicated_profiles_and_demo_enquiry_is_audited(): void
+    {
+        $headers = ['Origin' => 'http://127.0.0.1:3000'];
+        $farmer = $this->account('farmer');
+        $company = $this->account('company');
+        $publicListing = $this->actingAs($farmer, 'web')->postJson('/api/listings', [
+            'crop' => 'Wheat', 'unit' => 'kg', 'district' => 'Dhaka', 'upazila' => 'Savar',
+            'quantity' => 45, 'price' => 25, 'available_on' => '2026-12-25', 'status' => 'open',
+            'description' => 'Original listing description',
+        ], $headers)->assertCreated()->json('id');
+        foreach ([$farmer, $company] as $account) {
+            $this->actingAs($account, 'web')->getJson('/api/owner', $headers)->assertForbidden();
+            $this->postJson('/api/owner/role', ['role' => 'vendor'], $headers)->assertForbidden();
+        }
+        $owner = $this->account('admin');
+        $owner->forceFill(['is_owner' => true])->save();
+        $this->actingAs($owner, 'web')->getJson('/api/owner', $headers)->assertOk();
+        foreach (['officer', 'vendor', 'farmer'] as $role) {
+            $this->postJson('/api/owner/role', ['role' => $role], $headers)->assertNoContent();
+            $this->getJson('/api/me', $headers)->assertOk()->assertJsonPath('role', $role)->assertJsonPath('demo_mode', true);
+        }
+        $listing = $this->postJson('/api/listings', [
+            'crop' => 'Wheat', 'unit' => 'kg', 'district' => 'Dhaka', 'upazila' => 'Savar',
+            'quantity' => 40, 'price' => 25, 'available_on' => '2026-12-25', 'status' => 'open',
+        ], $headers)->assertCreated()->assertJsonPath('is_demo', true)->json('id');
+        $this->getJson("/api/public/crops/$listing")->assertNotFound();
+        $this->postJson('/api/owner/role', ['role' => 'company'], $headers)->assertNoContent();
+        $scenario = $this->postJson('/api/owner/role', ['role' => 'company', 'listing_id' => $publicListing], $headers)
+            ->assertOk()->json('listing_id');
+        $this->assertNotEquals($publicListing, $scenario);
+        $this->getJson("/api/public/crops/$scenario")->assertNotFound();
+        $this->getJson("/api/listings/$scenario", $headers)->assertOk()->assertJsonPath('crop', 'Wheat')
+            ->assertJsonPath('description', null);
+        $this->postJson("/api/listings/$publicListing/enquiries", ['quantity' => 2, 'message' => 'Blocked'], $headers)
+            ->assertConflict();
+        $this->assertDatabaseMissing('enquiries', ['listing_id' => $publicListing]);
+        $this->getJson("/api/listings/$listing", $headers)->assertOk();
+        $enquiry = $this->postJson("/api/listings/$listing/enquiries", ['quantity' => 2, 'message' => 'Demo enquiry'], $headers)
+            ->assertCreated()->json('id');
+        $this->postJson('/api/owner/role', ['role' => 'farmer'], $headers)->assertNoContent();
+        $this->postJson("/api/enquiries/$enquiry/reply", ['reply' => 'Demo reply'], $headers)->assertOk();
+        $this->postJson('/api/owner/role', ['role' => 'admin'], $headers)->assertNoContent();
+        $this->getJson('/api/owner', $headers)->assertOk();
+        $this->assertDatabaseHas('activity', ['owner_id' => $owner->id, 'demo_role' => 'company', 'action' => 'enquiry.created', 'record_id' => $enquiry]);
+        $this->assertDatabaseHas('activity', ['owner_id' => $owner->id, 'demo_role' => 'farmer', 'action' => 'enquiry.replied', 'record_id' => $enquiry]);
+        $this->postJson('/api/logout', [], $headers)->assertNoContent();
+        auth()->forgetGuards();
+        $this->getJson('/api/owner', $headers)->assertUnauthorized();
+    }
+
     public function test_replaying_an_advisory_form_returns_the_original_case(): void
     {
         $farmer = $this->account('farmer');
