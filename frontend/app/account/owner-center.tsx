@@ -46,7 +46,10 @@ export default function OwnerCenter({language, roles, switchRole, busy}: {
   },[view,retry]);
   function load(resource:string,status="",page=1) {setFailed(false);setData(undefined);setView({resource,status,page});}
   return <section className="mt-5 grid gap-4">
-    <h2>{t("প্রশাসন কেন্দ্র","Admin Center")}</h2>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2>{t("প্রশাসন কেন্দ্র","Admin Center")}</h2>
+      <Link href="/account?section=overview" className="secondary">{t("ড্যাশবোর্ডে ফিরুন","Back to dashboard")}</Link>
+    </div>
     <div className="dashboard-card grid gap-3"><h3>{t("রোল দিয়ে পরীক্ষা করুন","Explore as role")}</h3>
       <div className="quick-actions">{(["farmer","officer","vendor","company"] as const).map(role=><button key={role} type="button" className="secondary" disabled={busy} onClick={()=>switchRole(role)}>{t(...roles[role])}</button>)}</div>
     </div>

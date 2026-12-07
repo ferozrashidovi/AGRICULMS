@@ -34,6 +34,10 @@ try {
     await page.getByRole("checkbox", { name: "Remember me" }).check();
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Admin Center" })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("link", { name: "Back to dashboard" }).click();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await page.getByRole("link", { name: "Open Admin Panel" }).click();
+    await expect(page.getByRole("heading", { name: "Admin Center" })).toBeVisible();
     const cookies = await context.cookies();
     expect(cookies.some((cookie) => cookie.name.startsWith("remember_web_") && cookie.expires > 0)).toBe(true);
     await context.clearCookies({ name: /^agriculms_(browser|owner)_test$/ });

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { Activity, Bell, ChevronRight, CircleCheck, ClipboardList, Clock3, CloudSun, FolderOpen, Inbox, LayoutDashboard, MessageSquare, Package, Plus, ShoppingBag, Sprout, Tags, UserRound, Users, Wheat, type LucideIcon } from "lucide-react";
+import { Activity, Bell, ChevronRight, CircleCheck, ClipboardList, Clock3, CloudSun, FolderOpen, Inbox, LayoutDashboard, MessageSquare, Package, Plus, ShieldCheck, ShoppingBag, Sprout, Tags, UserRound, Users, Wheat, type LucideIcon } from "lucide-react";
 import { api, ApiError, submissionId, type Account, type Role } from "../workspace-api";
 import { areas, type Area } from "../farm-data";
 import { Weather } from "../farm-updates";
@@ -345,9 +345,11 @@ export default function Dashboard({ account, language, section, record, initialS
     </article>;
   }
   const SectionIcon = sectionIcons[current] ?? LayoutDashboard;
+  const showAdminPanel = account.role === "admin" && account.owner_access && !account.demo_mode;
   const advisorySummary = current === "advisories" && !detail && data && "summary" in data ? (data as Page).summary : undefined;
   return <section className="mt-5 grid gap-4">
     <ResponsiveNav label={t("ড্যাশবোর্ড মেনু", "Dashboard menu")} menu={t("মেনু", "Menu")} close={t("মেনু বন্ধ করুন", "Close menu")} className="dashboard-nav">
+      {showAdminPanel && <Link className="gap-2" href={url("center")}><ShieldCheck size={17} aria-hidden="true" />{t("অ্যাডমিন প্যানেল", "Admin Panel")}</Link>}
       {menu.map((key) => {
         const Icon = sectionIcons[key] ?? LayoutDashboard;
         return <Link className="gap-2" key={key} href={url(key)} aria-current={current === key ? "page" : undefined}><Icon size={17} aria-hidden="true" />{label(key, t)}{key === "notices" && (overview?.unread ?? unread) > 0 && <span aria-hidden="true"> ({overview?.unread ?? unread})</span>}</Link>;
@@ -356,6 +358,7 @@ export default function Dashboard({ account, language, section, record, initialS
     {current !== "profile" && <><div className={current === "advisories" || current === "overview" ? "workspace-banner" : "workspace-heading"}>
       <span className="service-icon"><SectionIcon size={24} aria-hidden="true" /></span>
       <h2>{label(current, t)}</h2>
+      {current === "overview" && showAdminPanel && <Link className="primary !mt-0 gap-2" href={url("center")}><ShieldCheck size={18} aria-hidden="true" />{t("অ্যাডমিন প্যানেল খুলুন", "Open Admin Panel")}</Link>}
       {current === "advisories" && !detail && account.role === "farmer" && !startNew && <Link className="primary !mt-0 gap-2" href={url("advisories&create=1")}><Plus size={18} aria-hidden="true" />{t("পরামর্শ চাইুন", "Request advice")}</Link>}
       {catalogKind && !detail && !startNew && <Link className="primary !mt-0 gap-2" href={url(current + "&create=1")}><Plus size={18} aria-hidden="true" />{catalogAction}</Link>}
     </div>
