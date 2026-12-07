@@ -9,6 +9,7 @@ import { Weather } from "../farm-updates";
 import { ResponsiveNav } from "../responsive-nav";
 import { catalogLabel, categories, crops, placeLabel, units } from "../public-catalog";
 import CatalogForm from "./catalog-form";
+import { RequirementWorkspace } from "../buying-requirements";
 
 type Language = "bn" | "en";
 type Translate = (bn: string, en: string) => string;
@@ -46,6 +47,8 @@ const labels: Record<string, [string, string]> = {
   advisories: ["কৃষি পরামর্শ", "Advisory"], products: ["কৃষি উপকরণ", "Supplies"], orders: ["অর্ডার", "Orders"],
   listings: ["ফসলের তালিকা", "Crop listings"], enquiries: ["ক্রয়ের আগ্রহ", "Purchase enquiries"],
   notices: ["নোটিফিকেশন", "Notifications"], weather: ["আবহাওয়া", "Weather"], prices: ["বাজারদর", "Market prices"],
+  "buying-requirements": ["ক্রয়ের চাহিদা", "Buying requirements"],
+  "product-enquiries": ["পণ্য কেনার আগ্রহ", "Product enquiries"],
   users: ["ব্যবহারকারী", "Users"], activity: ["কার্যক্রম", "Activity"],
   farmer: ["কৃষক", "Farmer"], officer: ["কৃষি কর্মকর্তা", "Agricultural Officer"],
   vendor: ["বিক্রেতা", "Vendor"], company: ["ক্রয়কারী প্রতিষ্ঠান", "Buying Company"], admin: ["প্রশাসক", "Administrator"],
@@ -75,10 +78,10 @@ const labels: Record<string, [string, string]> = {
   "order.cancelled": ["অর্ডার বাতিল হয়েছে", "Order cancelled"],
 };
 const sections: Record<Role, string[]> = {
-  farmer: ["advisories", "products", "orders", "listings", "enquiries", "notices", "weather", "prices"],
+  farmer: ["advisories", "products", "orders", "listings", "buying-requirements", "enquiries", "notices", "weather", "prices"],
   officer: ["advisories", "notices", "weather", "prices"],
-  vendor: ["products", "orders", "notices", "weather", "prices"],
-  company: ["listings", "enquiries", "notices", "weather", "prices"],
+  vendor: ["products", "orders", "product-enquiries", "notices", "weather", "prices"],
+  company: ["listings", "buying-requirements", "enquiries", "notices", "weather", "prices"],
   admin: ["users", "activity", "prices", "system", "weather"],
 };
 const firstAction: Record<Role, [string, string, string]> = {
@@ -236,7 +239,7 @@ export default function Dashboard({ account, language, section, record, initialS
   }, [account.role, current, revision]);
 
   useEffect(() => {
-    if (["profile", "weather", "system"].includes(current)) return;
+    if (["profile", "weather", "system", "buying-requirements"].includes(current)) return;
     let active = true;
     const url = detail ? apiPath + "/" + record : apiPath + "?" + [`page=${page}`, filter].filter(Boolean).join("&");
     api<Page | Entry | Overview>(url).then((payload) => { if (active) setData(payload); })
@@ -286,7 +289,7 @@ export default function Dashboard({ account, language, section, record, initialS
   const formFields = fields[current] ?? [];
   const searchField: Field = ["q", "খোঁজার শব্দ", "Search term"];
   const statusField = (options: string[]): Field => ["status", "অবস্থা", "Status", "select", options];
-  const filterFields: Field[] = current === "listings" && account.role === "company" ? [["crop", "ফসল", "Crop"], ["district", "জেলা", "District"], ["upazila", "উপজেলা", "Upazila"]]
+  const filterFields: Field[] = current === "listings" && account.role === "company" ? [["crop", "ফসল", "Crop"], ["district", "জেলা", "District"], ["upazila", "উপজেলা", "Upazila"], ["min_quantity", "ন্যূনতম পরিমাণ", "Minimum quantity", "number"], ["max_price", "সর্বোচ্চ চাওয়া দাম", "Maximum asking price", "number"]]
     : current === "products" ? [["q", "পণ্য বা ধরন", "Product or category"], ...(account.role === "vendor" ? [statusField(["low"])] : [])]
     : current === "users" ? [searchField, ["role", "রোল", "Role", "select", ["farmer", "officer", "vendor", "company", "admin"]], statusField(["pending", "active", "rejected", "suspended"])]
     : current === "advisories" ? [searchField, statusField(["open", "assigned", "resolved"])]
@@ -377,7 +380,8 @@ export default function Dashboard({ account, language, section, record, initialS
         </div>
       </div>}
       {error != null && <p role="alert" className="text-red-800">{localError(error, t)}</p>}
-      {current === "system" ? <SystemStatus language={language} onExpired={onExpired} /> : current === "weather" ? <Weather language={language} /> : <>
+      {current === "system" ? <SystemStatus language={language} onExpired={onExpired} /> : current === "weather" ? <Weather language={language} />
+        : current === "buying-requirements" ? <RequirementWorkspace language={language} company={account.role === "company"} onExpired={onExpired} /> : <>
         {advisorySummary && !startNew && <div className="metric-grid">{advisoryStatuses.map(({key, Icon}) => <Metric key={key} Icon={Icon}
           title={account.role === "officer" && key === "assigned" ? t("আমার দায়িত্বে", "Assigned to me") : label(key, t)}
           value={number(advisorySummary[key] ?? 0, t)} href={url("advisories&status=" + key)}
@@ -388,7 +392,7 @@ export default function Dashboard({ account, language, section, record, initialS
           new FormData(event.currentTarget).forEach((value, key) => { if (value) query.set(key, String(value)); });
           setFilter(query.toString()); setRevision((version) => version + 1);
         }}>{filterFields.map(([key, bn, en, type, choices]) => <label key={key} className="grid gap-1">{t(bn, en)}
-          {type === "select" ? <select className="account-input" name={key} defaultValue={key === "status" ? initialStatus : ""}><option value="">{t("সব", "All")}</option>{choices?.map((choice) => <option key={choice} value={choice}>{label(choice, t)}</option>)}</select> : <input className="account-input min-w-0" name={key} maxLength={100} />}
+          {type === "select" ? <select className="account-input" name={key} defaultValue={key === "status" ? initialStatus : ""}><option value="">{t("সব", "All")}</option>{choices?.map((choice) => <option key={choice} value={choice}>{label(choice, t)}</option>)}</select> : <input className="account-input min-w-0" name={key} maxLength={100} type={type ?? "text"} step={type === "number" ? ".01" : undefined} min={type === "number" ? "0.01" : undefined} />}
         </label>)}<button className="primary !mt-0">{t("খুঁজুন", "Search")}</button>{filter && <button type="button" className="card-link !pt-0" onClick={() => {
           filterForm.current?.reset();
           const statusInput = filterForm.current?.elements.namedItem("status");
@@ -418,6 +422,8 @@ export default function Dashboard({ account, language, section, record, initialS
             {menu.includes("notices") && <Link className="secondary gap-2" href={url("notices&status=unread")}><Bell size={18} aria-hidden="true" />{t("অপঠিত নোটিফিকেশন", "Unread notifications")} · {number(overview.unread, t)}</Link>}
             {account.role === "farmer" && <Link className="secondary gap-2" href={url("listings&create=1")}><Sprout size={18} aria-hidden="true" />{t("বিক্রির জন্য ফসল তালিকাভুক্ত করুন", "List a crop for sale")}</Link>}
             {account.role === "vendor" && <Link className="secondary gap-2" href={url("orders&status=placed")}><Package size={18} aria-hidden="true" />{t("আসা অর্ডার", "Incoming orders")}</Link>}
+            {account.role === "company" && <><Link className="secondary" href={url("buying-requirements")}>{t("ক্রয়ের চাহিদা প্রকাশ করুন", "Publish a buying requirement")}</Link>
+              <Link className="secondary" href={url("enquiries")}>{t("পাঠানো আগ্রহ ও কৃষকের উত্তর", "Sent enquiries and farmer replies")}</Link></>}
             {account.role === "admin" && <Link className="secondary gap-2" href={url("system")}><Activity size={18} aria-hidden="true" />{label("system", t)}</Link>}
           </div>
           {account.role === "officer" && <div className="flex flex-wrap gap-3">{["open", "assigned", "resolved"].map((status) => <Link key={status} className="secondary" href={url("advisories&status=" + status)}>{status === "assigned" ? t("আমার দায়িত্বে", "Assigned to me") : label(status, t)} · {number(overview.attention[status] ?? 0, t)}</Link>)}</div>}

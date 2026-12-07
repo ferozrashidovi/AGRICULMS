@@ -25,7 +25,7 @@ function ProductPicture({ product }: { product: Product }) {
   const Icon = product.category.toLowerCase() === "machinery" ? Tractor : Package;
   if (product.photo) {
     // eslint-disable-next-line @next/next/no-img-element -- Product photos are validated inline images stored in PostgreSQL.
-    return <img className="catalog-photo" src={product.photo} alt="" />;
+    return <img className="catalog-photo" src={product.photo} alt="" loading="lazy" decoding="async" />;
   }
   return <div className="catalog-placeholder" aria-hidden="true"><Icon size={36} /></div>;
 }
@@ -50,6 +50,7 @@ function ProductDetails({ id, language }: { id: string; language: Language }) {
       {data.condition && <p>{t("অবস্থা", "Condition")} · {catalogLabel(conditions, data.condition, language)}</p>}
       {data.specifications && <div><h3>{t("যন্ত্রের বৈশিষ্ট্য", "Specifications")}</h3><p className="whitespace-pre-wrap">{data.specifications}</p></div>}
       {data.stock > 0 && <Link className="primary justify-self-start" href={`/account?section=products&record=${data.id}&intent=order`}>{t("পরিমাণ বেছে অর্ডার দিন", "Choose quantity and order")}</Link>}
+      <Link className="secondary justify-self-start" href={`/guest?mode=equipment&product=${data.id}`}>{t("কেনার আগ্রহ জানান", "Send purchase enquiry")}</Link>
     </article>}
   </>;
 }

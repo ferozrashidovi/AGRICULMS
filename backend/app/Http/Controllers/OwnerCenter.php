@@ -3,8 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
-use Illuminate\Support\Arr;
+use App\Support\PublicCatalog;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -14,12 +15,27 @@ class OwnerCenter extends Records
     private const TABLES = [
         'users' => ['id', 'name', 'role', 'status'],
         'advisories' => ['id', 'title', 'crop', 'area', 'status'],
+        'crop_listings' => ['id', 'crop', 'district', 'quantity', 'status'],
+        'buying_requirements' => ['id', 'crop', 'district', 'quantity', 'needed_on'],
         'products' => ['id', 'name', 'category', 'stock', 'available'],
         'orders' => ['id', 'product_name', 'quantity', 'status'],
-        'crop_listings' => ['id', 'crop', 'district', 'quantity', 'status'],
         'enquiries' => ['id', 'listing_id', 'quantity', 'status'],
         'market_prices' => ['id', 'product', 'market', 'price', 'observed_on'],
     ];
+
+    private function summaryQuery(string $table)
+    {
+        $query = DB::table($table);
+
+        return match ($table) {
+            'users' => $query->whereNull('demo_owner_id')->where('role', '<>', 'demo_host'),
+            'advisories' => $query->whereIn('status', ['open', 'assigned'])->where('is_demo', false),
+            'crop_listings' => $query->where('status', 'open')->where('is_demo', false),
+            'buying_requirements' => $query->whereIn('company_id', PublicCatalog::visibleOwners('company')),
+            'products' => $query->where('available', true)->where('is_demo', false),
+            default => $query,
+        };
+    }
 
     public function index(Request $request)
     {
@@ -31,10 +47,10 @@ class OwnerCenter extends Records
         ]);
         $counts = [];
         foreach (array_keys(self::TABLES) as $table) {
-            $counts[$table] = DB::table($table)->count();
+            $counts[$table] = $this->summaryQuery($table)->count();
         }
         $table = $resource['resource'] ?? 'users';
-        $query = DB::table($table);
+        $query = $this->summaryQuery($table);
         if ($table === 'users' && ! empty($resource['status'])) {
             $query->where('status', $resource['status']);
         }
@@ -61,6 +77,7 @@ class OwnerCenter extends Records
                 User::query()->lockForUpdate()->findOrFail($owner->id);
                 $listing = $role === 'company' && isset($input['listing_id'])
                     ? $this->scenarioListing($owner, $input['listing_id']) : null;
+
                 return [$this->profile($owner, $role), $listing];
             });
             $request->session()->put('demo_profile_id', $profile->id);
@@ -74,7 +91,7 @@ class OwnerCenter extends Records
         return $demoListing ? response()->json(['listing_id' => $demoListing]) : response()->noContent();
     }
 
-    private function profile(User $owner, string $role): User
+    protected function profile(User $owner, string $role): User
     {
         $account = User::query()->where('demo_owner_id', $owner->id)->where('role', $role)->first();
         if (! $account) {
@@ -108,6 +125,7 @@ class OwnerCenter extends Records
             'demo_key' => DB::table('crop_listings')->where('demo_key', $key)->exists() ? null : $key,
             'farmer_id' => $this->profile($owner, 'farmer')->id, 'status' => 'open', 'is_demo' => true,
         ]);
+
         return $demo->id;
     }
 

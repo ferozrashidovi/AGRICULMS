@@ -17,7 +17,7 @@ export const categories = {
 } as const;
 export const conditions = { new: ["নতুন", "New"], used: ["ব্যবহৃত", "Used"] } as const;
 export type CropKey = keyof typeof crops;
-export const cropListingLink = "/account?section=listings&create=1";
+export const cropListingLink = "/guest?mode=crop";
 export const productListingLink = "/account?section=products&create=1";
 
 export function translatePair(pair: readonly [string, string], language: Language) {

@@ -3,7 +3,7 @@ const origin = process.env.NEXT_PUBLIC_STATIC_EXPORT === "1"
   : process.env.NEXT_PUBLIC_API_ORIGIN ?? "http://127.0.0.1:8000";
 
 export type Role = "farmer" | "officer" | "vendor" | "company" | "admin";
-export type Account = { id: number; name: string; email: string; role: Role; status: string; locale: "bn" | "en"; owner_access?: boolean; demo_mode?: boolean };
+export type Account = { id: number; name: string; email: string; role: Role; status: string; locale: "bn" | "en"; owner_access?: boolean; demo_mode?: boolean; teacher_demo?: boolean };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public fields: Record<string, string[]> = {}) {
@@ -24,7 +24,7 @@ export async function api<T>(path: string, method = "GET", data?: object, submis
     Accept: "application/json",
     "Accept-Language": localStorage.getItem("agriculms-language") ?? "bn",
   };
-  if (method !== "GET") {
+  if (method !== "GET" && options?.credentials !== "omit") {
     const csrf = await fetch(origin + "/sanctum/csrf-cookie", { credentials: "include", headers });
     if (!csrf.ok) throw new ApiError(csrf.status, "CSRF");
     const cookie = document.cookie.split("; ").find((entry) => entry.startsWith("XSRF-TOKEN="));
@@ -32,6 +32,7 @@ export async function api<T>(path: string, method = "GET", data?: object, submis
     headers["Content-Type"] = "application/json";
     if (submission) headers["X-Submission-Id"] = submission;
   }
+  if (data) headers["Content-Type"] = "application/json";
   const response = await fetch(origin + "/api" + path, {
     method, headers, credentials: "include", cache: "no-store", referrerPolicy: "strict-origin-when-cross-origin",
     body: data ? JSON.stringify(data) : undefined,

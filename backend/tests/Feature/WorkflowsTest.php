@@ -102,6 +102,115 @@ class WorkflowsTest extends TestCase
         $this->getJson('/api/owner', $headers)->assertUnauthorized();
     }
 
+    public function test_guest_workflows_keep_private_links_private_and_average_tracks_changes(): void
+    {
+        $token = str_repeat('a', 64);
+        $guest = ['crop' => 'আমন ধান', 'area' => 'নারায়ণগঞ্জ', 'description' => 'পাতা হলুদ', 'token' => $token];
+        $case = $this->postJson('/api/guest/advice', $guest)->assertCreated()->assertJsonMissingPath('token')->json('id');
+        $this->postJson('/api/guest/advice', $guest)->assertCreated()->assertJsonPath('id', $case);
+        $this->postJson('/api/guest/advice', array_replace($guest, ['description' => 'Different']))->assertConflict();
+        $this->postJson('/api/guest/follow', ['token' => str_repeat('b', 64)])->assertNotFound();
+        $officer = $this->account('officer');
+        $this->actingAs($officer)->getJson('/api/advisories')->assertJsonPath('data.0.id', $case);
+        $this->postJson("/api/advisories/$case/claim")->assertOk();
+        $this->postJson("/api/advisories/$case/replies", ['message' => 'পরীক্ষার উত্তর', 'resolve' => true])->assertOk();
+        $this->postJson('/api/guest/follow', ['token' => $token])->assertOk()->assertJsonPath('record.replies.0', 'পরীক্ষার উত্তর');
+
+        $listing = ['crop' => 'আলু', 'district' => 'নারায়ণগঞ্জ', 'upazila' => 'Sonargaon', 'quantity' => 10,
+            'unit' => 'kg', 'display_name' => 'Public seller'];
+        $ids = [];
+        foreach ([50, 100, 110] as $index => $price) {
+            $ids[] = $this->postJson('/api/guest/crop', $listing + ['price' => $price, 'token' => str_repeat((string) $index, 64)])
+                ->assertCreated()->json('id');
+        }
+        $this->getJson('/api/public/crops/'.$ids[0])->assertOk()->assertJsonPath('display_name', 'Public seller')->assertJsonMissingPath('farmer_id');
+        $endpoint = '/api/public/asking-prices?district=narayanganj&crop=potato';
+        $this->getJson($endpoint)->assertOk()->assertJsonPath('data.0.listing_count', 3)->assertJsonPath('data.0.mean', '86.67');
+        $group = '/api/public/asking-prices/listings?district=narayanganj&crop_group=potato&unit=kg&demo=0';
+        $this->getJson($group)->assertOk()->assertJsonCount(3, 'data');
+        $this->patchJson('/api/guest/manage', ['token' => str_repeat('0', 64), 'price' => 60, 'status' => 'open'])->assertOk();
+        $this->getJson($endpoint)->assertJsonPath('data.0.mean', '90.00');
+        $this->patchJson('/api/guest/manage', ['token' => str_repeat('1', 64), 'price' => 100, 'status' => 'closed'])->assertOk();
+        $this->getJson($endpoint)->assertJsonPath('data.0.mean', '85.00');
+        $this->getJson($group)->assertJsonCount(2, 'data');
+        $copy = (array) DB::table('crop_listings')->find($ids[0]);
+        unset($copy['id']);
+        foreach ([['unit' => 'বস্তা'], ['variety' => 'Red'], ['district' => 'Dhaka'], ['expires_on' => now('Asia/Dhaka')->subDay()->toDateString()]] as $different) {
+            DB::table('crop_listings')->insert(array_replace($copy, ['price' => 500], $different));
+        }
+        $this->getJson($group)->assertJsonCount(2, 'data');
+        $this->getJson($endpoint)->assertJsonPath('data.0.mean', '85.00');
+
+        $interestToken = str_repeat('c', 64);
+        $enquiry = $this->postJson('/api/guest/crop-interest', ['token' => $interestToken, 'listing_id' => $ids[0], 'quantity' => 1, 'message' => 'Available?'])
+            ->assertCreated()->json('id');
+        $this->postJson("/api/guest/crop-enquiries/$enquiry", ['token' => str_repeat('2', 64), 'reply' => 'Wrong seller'])->assertNotFound();
+        $this->postJson("/api/guest/crop-enquiries/$enquiry", ['token' => str_repeat('0', 64), 'reply' => 'Yes'])->assertNoContent();
+        $this->postJson('/api/guest/follow', ['token' => $interestToken])->assertJsonPath('record.replies.0', 'Yes');
+
+        $vendor = $this->account('vendor');
+        $product = DB::table('products')->insertGetId(['vendor_id' => $vendor->id, 'name' => 'Pump', 'description' => 'Pump',
+            'category' => 'machinery', 'price' => 500, 'unit' => 'unit', 'stock' => 6]);
+        $equipment = ['token' => str_repeat('d', 64), 'product_id' => $product, 'quantity' => 2];
+        $this->postJson('/api/guest/equipment', $equipment)->assertCreated();
+        $this->postJson('/api/guest/equipment', $equipment)->assertCreated();
+        $this->assertDatabaseCount('product_enquiries', 1);
+        $this->assertDatabaseHas('products', ['id' => $product, 'stock' => 6]);
+    }
+
+    public function test_company_requirement_response_is_private_and_owned(): void
+    {
+        $company = $this->account('company');
+        $farmer = $this->account('farmer');
+        $vendor = $this->account('vendor');
+        $data = ['crop' => 'Wheat', 'district' => 'Dhaka', 'unit' => 'kg', 'quantity' => 50,
+            'needed_on' => now('Asia/Dhaka')->addDays(3)->toDateString()];
+        $requirement = $this->actingAs($company)->postJson('/api/buying-requirements', $data)->assertCreated()->json('id');
+        $public = $this->getJson('/api/public/buying-requirements')->assertOk()->assertJsonPath('data.0.id', $requirement);
+        $public->assertJsonMissingPath('data.0.company_id');
+        $listing = $this->actingAs($farmer)->postJson('/api/listings', array_replace($data, [
+            'upazila' => 'Savar', 'price' => 45, 'available_on' => now()->toDateString(), 'status' => 'open',
+        ]))->assertCreated()->json('id');
+        $response = ['listing_id' => $listing, 'message' => 'Available next week'];
+        $url = "/api/buying-requirements/$requirement/responses";
+        $this->postJson($url, $response)->assertNoContent();
+        $this->postJson($url, $response)->assertNoContent();
+        $this->actingAs($vendor)->getJson($url)->assertForbidden();
+        $this->actingAs($company)->getJson($url)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.message', 'Available next week');
+    }
+
+    public function test_verified_principal_switches_only_to_an_approved_membership(): void
+    {
+        $origin = ['Origin' => 'http://127.0.0.1:3000'];
+        $farmer = $this->account('farmer');
+        $farmer->forceFill(['email_verified_at' => null])->save();
+        $this->actingAs($farmer, 'web')->postJson('/api/memberships', ['role' => 'officer'], $origin)->assertForbidden();
+        $farmer->forceFill(['email_verified_at' => now()])->save();
+        $this->postJson('/api/memberships', ['role' => 'admin'], $origin)->assertUnprocessable();
+        $this->postJson('/api/memberships', ['role' => 'officer'], $origin)->assertCreated()->assertJsonPath('status', 'pending');
+        $this->postJson('/api/memberships/switch', ['role' => 'officer'], $origin)->assertForbidden();
+        $profile = User::query()->where('member_user_id', $farmer->id)->firstOrFail();
+        auth()->forgetGuards();
+        $this->actingAs($this->account('admin'), 'web')->patchJson("/api/admin/users/{$profile->id}", ['status' => 'active'], $origin)->assertOk();
+        auth()->forgetGuards();
+        $this->actingAs($farmer, 'web')->postJson('/api/memberships/switch', ['role' => 'officer'], $origin)->assertNoContent();
+        $this->getJson('/api/me', $origin)->assertJsonPath('role', 'officer')->assertJsonPath('email', $farmer->email);
+        $this->postJson('/api/memberships/switch', ['role' => 'farmer'], $origin)->assertNoContent();
+        $this->getJson('/api/me', $origin)->assertJsonPath('role', 'farmer');
+    }
+
+    public function test_teacher_demo_has_private_role_profiles_and_no_admin_access(): void
+    {
+        $origin = ['Origin' => 'http://127.0.0.1:3000'];
+        $this->postJson('/api/demo/role', ['role' => 'farmer'], $origin)->assertNoContent();
+        $this->getJson('/api/me', $origin)->assertOk()->assertJsonPath('role', 'farmer')->assertJsonPath('teacher_demo', true);
+        $this->postJson('/api/demo/role', ['role' => 'officer'], $origin)->assertNoContent();
+        $this->getJson('/api/me', $origin)->assertOk()->assertJsonPath('role', 'officer');
+        $this->getJson('/api/advisories', $origin)->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/owner', $origin)->assertForbidden();
+        $this->getJson('/api/public/crops')->assertJsonCount(0, 'data');
+    }
+
     public function test_replaying_an_advisory_form_returns_the_original_case(): void
     {
         $farmer = $this->account('farmer');
@@ -277,7 +386,7 @@ class WorkflowsTest extends TestCase
         $this->getJson('/api/public/crops/'.$open)->assertOk()->assertExactJson([
             'id' => $open, 'crop' => 'গাজর', 'unit' => 'কেজি', 'district' => 'বগুড়া', 'upazila' => 'শেরপুর',
             'price' => '35.00', 'quantity' => '15.00', 'available_on' => '2026-12-08',
-            'crop_key' => null, 'is_demo' => false, 'variety' => null, 'description' => null, 'photo' => null, 'total' => '525.0000',
+            'crop_key' => null, 'is_demo' => false, 'variety' => null, 'description' => null, 'photo' => null, 'display_name' => null, 'total' => '525.0000',
         ]);
         foreach ([$closed, $blocked, $demo] as $id) {
             $this->getJson('/api/public/crops/'.$id)->assertNotFound();
@@ -291,13 +400,13 @@ class WorkflowsTest extends TestCase
             'area' => 'narayanganj', 'product' => 'পেঁয়াজ', 'market' => 'Sonargaon', 'unit' => 'কেজি',
             'source' => 'Published test source', 'observed_on' => '2026-12-05', 'price' => '74.50', 'is_demo' => false,
         ])->assertCreated();
-        $this->artisan('agriculms:public-demo')->expectsOutput('Created 81 labeled public demo records.')->assertSuccessful();
+        $this->artisan('agriculms:public-demo')->expectsOutput('Created 83 labeled public demo records.')->assertSuccessful();
         DB::table('products')->where('demo_key', 'paddy-reaper')->update(['name_bn' => 'ধান কাটার যন্ত্র', 'stock' => 1]);
         $this->artisan('agriculms:public-demo')->expectsOutput('Created 0 labeled public demo records.')->assertSuccessful();
         $this->assertDatabaseHas('products', ['demo_key' => 'paddy-reaper', 'name_bn' => 'ধান কাটার রিপার', 'stock' => 1]);
         $this->assertDatabaseCount('market_prices', 71);
         $this->assertDatabaseCount('crop_listings', 6);
-        $this->assertDatabaseCount('products', 5);
+        $this->assertDatabaseCount('products', 7);
         $this->assertDatabaseCount('orders', 0);
         $this->assertDatabaseCount('enquiries', 0);
         $this->getJson('/api/prices?area=narayanganj&crop=onion&unit=kg&distinct=1')

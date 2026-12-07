@@ -1,6 +1,6 @@
 "use client";
 
-import { Leaf, MessageCircle, ShoppingBasket, Sprout, Wheat, ChevronRight } from "lucide-react";
+import { CloudSun, MessageCircle, ShoppingBasket, Sprout, Tractor, Wheat, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { AccountLinks } from "./account-links";
 import { RecentCrops } from "./crop-listings";
@@ -10,6 +10,8 @@ import Link from "next/link";
 import { ResponsiveNav } from "./responsive-nav";
 import { useLanguage } from "./use-language";
 import { cropListingLink, type CropKey } from "./public-catalog";
+import { AskingPrices } from "./asking-prices";
+import { SupplyPreview } from "./supply-preview";
 
 const services = [
   {
@@ -17,36 +19,20 @@ const services = [
     label: "কৃষি পরামর্শ চান",
     Icon: MessageCircle,
     summary: "কৃষি কর্মকর্তাকে প্রশ্ন করুন",
-    href: "/account?section=advisories&create=1",
-  },
-  {
-    id: "supplies",
-    label: "কৃষি উপকরণ দেখুন",
-    Icon: ShoppingBasket,
-    summary: "পণ্য খুঁজুন ও অর্ডার দিন",
-    href: "/inputs",
+    href: "/guest?mode=advice",
   },
   {
     id: "sell",
-    label: "বিক্রির জন্য ফসল তালিকাভুক্ত করুন",
+    label: "ফসল বিক্রি করি",
     Icon: Sprout,
     summary: "এলাকা, পরিমাণ ও প্রত্যাশিত দাম দিন",
     href: cropListingLink,
-  },
-  {
-    id: "crops",
-    label: "ফসলের বাজার দেখুন",
-    Icon: Wheat,
-    summary: "বিক্রির জন্য খোলা তালিকা খুঁজুন",
-    href: "/crops",
   },
 ];
 
 const english = [
   { label: "Request agricultural advice", summary: "Ask an agricultural officer" },
-  { label: "Browse farm inputs", summary: "Find and order supplies" },
   { label: "List a crop for sale", summary: "Add the location, quantity and asking price" },
-  { label: "Browse the crop market", summary: "Find crops currently listed for sale" },
 ];
 
 export default function Home() {
@@ -66,12 +52,13 @@ export default function Home() {
             <span lang="en">AGRICULMS</span>
           </a>
           <ResponsiveNav label={t("প্রধান মেনু", "Main navigation")} menu={t("মেনু", "Menu")} close={t("মেনু বন্ধ করুন", "Close menu")}>
-            <Link href={updates}>{t("আবহাওয়া ও বাজারদর", "Weather and market prices")}</Link>
-            <a href="#services">{t("কৃষি সেবা", "Farm services")}</a>
-            <Link href="/crops">{t("ফসলের বাজার", "Crop market")}</Link>
-            <a href="#machinery">{t("কৃষিযন্ত্র বাজার", "Machinery Market")}</a>
-            <Link href="/account?section=center">{t("প্রশাসন কেন্দ্র", "Admin Center")}</Link>
-            <AccountLinks />
+            <Link className="flex items-center gap-2" href={updates}><CloudSun size={18} aria-hidden="true" />{t("আবহাওয়া ও বাজারদর", "Weather and market prices")}</Link>
+            <a className="flex items-center gap-2" href="#services"><Sprout size={18} aria-hidden="true" />{t("কৃষি সেবা", "Farm services")}</a>
+            <Link className="flex items-center gap-2" href="/crops"><Wheat size={18} aria-hidden="true" />{t("ফসলের বাজার", "Crop market")}</Link>
+            <a className="flex items-center gap-2" href="#machinery"><Tractor size={18} aria-hidden="true" />{t("কৃষিযন্ত্র বাজার", "Machinery Market")}</a>
+            <div className="flex flex-wrap gap-3 border-l border-current/20 pl-3">
+              <Link href="/account?section=center">{t("প্রশাসন কেন্দ্র", "Admin Center")}</Link><AccountLinks />
+            </div>
           </ResponsiveNav>
           <div className="language-label">
             <select className="account-input" aria-label={t("ভাষা", "Language")} value={language} onChange={(event) => setLanguage(event.target.value === "en" ? "en" : "bn")}>
@@ -82,13 +69,8 @@ export default function Home() {
       </header>
       <main id="main" tabIndex={-1}>
         <section className="hero">
-          <div className="wrap hero-inner">
-            <p className="eyebrow"><Leaf size={18} aria-hidden="true" /> {t("বাংলাদেশের কৃষকের জন্য", "For farmers in Bangladesh")}</p>
-            <h1>{t("কৃষির তথ্য ও বাজার", "Farming information")}<br className="hidden sm:block" /> {t("এক জায়গায়", "and markets in one place")}</h1>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <a className="primary !mt-0" href="#farm-information">{t("এলাকার তথ্য দেখুন", "See local updates")}</a>
-              <a className="secondary" href="#services">{t("কৃষি সেবা দেখুন", "Explore farm services")}</a>
-            </div>
+          <div className="wrap py-6">
+            <h1>{t("কৃষির তথ্য ও বাজার", "Farming information and markets")}</h1>
           </div>
         </section>
         <section id="farm-information" className="wrap farm-section" aria-labelledby="farm-information-title">
@@ -101,6 +83,7 @@ export default function Home() {
             <MarketPrices key={`prices-${area}`} area={area} crop={crop} onCropChange={setCrop} language={language} compact />
           </div>
           <Link className="card-link inline-flex" href={updates}>{t("সব বাজারদর দেখুন", "See all market prices")}</Link>
+          <AskingPrices area={area} crop={crop} language={language} compact />
         </section>
         <section id="services" className="wrap farm-section" aria-labelledby="services-title">
           <h2 id="services-title">{t("কৃষকের জন্য সেবা", "Services for farmers")}</h2>
@@ -112,7 +95,9 @@ export default function Home() {
               </Link>
             ))}
           </div>
+          <Link className="card-link inline-flex" href="/guest?mode=follow">{t("আমার প্রশ্ন", "My question")}</Link>
         </section>
+        <RecentCrops language={language} />
         <section id="machinery" className="wrap farm-section" aria-labelledby="machinery-title">
           <div className="workspace-banner">
             <span className="service-icon" data-kind="supplies"><ShoppingBasket size={24} aria-hidden="true" /></span>
@@ -122,8 +107,8 @@ export default function Home() {
               <Link className="secondary" href="/account?section=products&create=1&intent=machinery">{t("যন্ত্রপাতির বিজ্ঞাপন দিন", "Advertise machinery")}</Link>
             </div>
           </div>
+          <SupplyPreview language={language} />
         </section>
-        <RecentCrops language={language} />
       </main>
       <footer className="site-footer">
         <div className="wrap footer-inner">

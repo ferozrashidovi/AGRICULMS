@@ -38,6 +38,7 @@ class PublicCatalog
         $owner = request()->attributes->get('workspace_owner');
 
         return DB::table('users')->where('role', $role)->where('status', 'active')
+            ->where(fn (Builder $account) => $account->whereNull('member_user_id')->orWhereIn('member_user_id', DB::table('users')->where('status', 'active')->select('id')))
             ->where('demo_owner_id', $owner?->id)->select('id');
     }
 

@@ -14,13 +14,74 @@ class CropMarket extends Records
     private function publishableListings(): Builder
     {
         return DB::table('crop_listings')->where('status', 'open')
+            ->where(fn (Builder $period) => $period->whereNull('expires_on')->orWhere('expires_on', '>=', now('Asia/Dhaka')->toDateString()))
             ->whereIn('farmer_id', PublicCatalog::visibleOwners('farmer'));
     }
 
     private function publicCropQuery(): Builder
     {
         return PublicCatalog::publicSamples($this->publishableListings())
-            ->select(['id', 'crop', 'crop_key', 'district', 'upazila', 'quantity', 'unit', 'price', 'available_on', 'is_demo']);
+            ->select(['id', 'crop', 'crop_key', 'district', 'upazila', 'quantity', 'unit', 'price', 'available_on', 'is_demo', 'display_name']);
+    }
+
+    private function askingPriceListings(string $district): Builder
+    {
+        return PublicCatalog::publicSamples($this->publishableListings())
+            ->whereIn(DB::raw('lower(trim(district))'), PublicCatalog::normalized(Workspace::districtNames($district)))
+            ->whereDate('available_on', '<=', now('Asia/Dhaka')->toDateString())
+            ->where('quantity', '>', 0)->where('price', '>', 0);
+    }
+
+    private function normalizedGroup(string $column, array $aliases): string
+    {
+        $pdo = DB::connection()->getPdo();
+        $expression = "case lower(trim($column)) ";
+        foreach ($aliases as $key => $names) {
+            foreach (PublicCatalog::normalized($names) as $name) {
+                $expression .= 'when '.$pdo->quote($name).' then '.$pdo->quote($key).' ';
+            }
+        }
+
+        return $expression."else lower(trim($column)) end";
+    }
+
+    public function askingPrices(Request $request)
+    {
+        $filters = $request->validate([
+            'district' => 'required|string|max:80', 'crop' => 'nullable|string|max:100',
+        ]);
+        $query = $this->askingPriceListings($filters['district']);
+        if ($crop = $filters['crop'] ?? null) {
+            $query->where(fn (Builder $scope) => $scope->where('crop_key', $crop)
+                ->orWhereIn(DB::raw('lower(trim(crop))'), PublicCatalog::normalized([$crop, ...(PublicCatalog::CROPS[$crop] ?? [])])));
+        }
+
+        $cropGroup = $this->normalizedGroup('crop', PublicCatalog::CROPS);
+        $unitGroup = $this->normalizedGroup('unit', array_intersect_key(PublicCatalog::UNITS, ['kg' => true, 'tonne' => true]));
+
+        return $query->selectRaw("coalesce(crop_key, $cropGroup) as crop_group, min(crop) as crop,
+                coalesce(lower(trim(variety)), '') as variety, $unitGroup as unit, is_demo,
+                count(*)::integer as listing_count, round(avg(price), 2) as mean, min(price) as low, max(price) as high")
+            ->groupByRaw('1, 3, 4, 5')->orderBy('is_demo')->orderBy('crop_group')->orderBy('variety')->orderBy('unit')->paginate(12);
+    }
+
+    public function askingPriceGroup(Request $request)
+    {
+        $group = $request->validate([
+            'district' => 'required|string|max:80', 'crop_group' => 'required|string|max:100',
+            'variety' => 'nullable|string|max:100', 'unit' => 'required|string|max:30', 'demo' => 'required|boolean',
+        ]);
+
+        $cropGroup = $this->normalizedGroup('crop', PublicCatalog::CROPS);
+        $unitGroup = $this->normalizedGroup('unit', array_intersect_key(PublicCatalog::UNITS, ['kg' => true, 'tonne' => true]));
+
+        return $this->askingPriceListings($group['district'])
+            ->whereRaw("coalesce(crop_key, $cropGroup) = ?", [$group['crop_group']])
+            ->whereRaw("coalesce(lower(trim(variety)), '') = ?", [$group['variety'] ?? ''])
+            ->whereRaw("($unitGroup) = ?", [$group['unit']])
+            ->where('is_demo', $request->boolean('demo'))
+            ->select(['id', 'crop', 'crop_key', 'district', 'upazila', 'quantity', 'unit', 'price', 'available_on', 'is_demo'])
+            ->latest('id')->paginate(12);
     }
 
     public function publicListings(Request $request)
@@ -89,6 +150,15 @@ class CropMarket extends Records
                 $query->where($field, 'ilike', '%'.$value.'%');
             }
         }
+        if ($request->user()->role === 'company') {
+            $filters = $request->validate(['min_quantity' => 'nullable|numeric|min:0.01|max:9999999999.99', 'max_price' => 'nullable|numeric|min:0.01|max:9999999999.99']);
+            if (isset($filters['min_quantity'])) {
+                $query->where('quantity', '>=', $filters['min_quantity']);
+            }
+            if (isset($filters['max_price'])) {
+                $query->where('price', '<=', $filters['max_price']);
+            }
+        }
 
         return $query->latest('id')->paginate(25);
     }
@@ -102,6 +172,7 @@ class CropMarket extends Records
             'quantity' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
             'price' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
             'available_on' => 'required|date_format:Y-m-d', 'status' => 'required|in:open,closed',
+            'expires_on' => 'sometimes|nullable|date_format:Y-m-d|after_or_equal:available_on',
             'crop_key' => ['sometimes', 'nullable', Rule::in(array_keys(PublicCatalog::CROPS))],
             'variety' => 'sometimes|nullable|string|max:100',
             'description' => 'sometimes|nullable|string|max:2000',

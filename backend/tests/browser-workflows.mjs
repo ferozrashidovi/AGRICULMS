@@ -337,7 +337,7 @@ for (const {name,...options} of profiles) {
     await layout(home);
     await home.goto("/");
     await expect(home.getByRole("heading",exact("Farming information for your area"))).toBeVisible();
-    await expect(home.getByRole("link",exact("List a crop for sale"))).toHaveAttribute("href", "/account?section=listings&create=1");
+    await expect(home.getByRole("link",exact("List a crop for sale"))).toHaveAttribute("href", "/guest?mode=crop");
     await expect(home.getByRole("link",exact("Browse the crop market"))).toHaveAttribute("href", "/crops");
     await layout(home);
     await home.getByLabel("Language").selectOption("bn");
@@ -370,8 +370,7 @@ for (const {name,...options} of profiles) {
       await menu(registered).getByRole("link",exact("সারাংশ")).click();
       await expect(registered.getByText("সেশন শেষ হয়েছে। আবার লগইন করুন।")).toBeVisible();
       await expect(action(registered,"লগইন করুন")).toBeVisible();
-      await registered.goto("/");
-      await registered.getByRole("link",exact("কৃষি পরামর্শ চান")).click();
+      await registered.goto("/account?section=advisories&create=1");
       await fill(registered,{email,password});
       await action(registered,"লগইন করুন").click();
       await expect(registered.locator('details[open] [name="crop"]')).toBeVisible();

@@ -31,6 +31,7 @@ class Accounts extends Controller
         $user->forceFill($data + ['status' => $data['role'] === 'farmer' ? 'active' : 'pending', 'is_demo' => false])->save();
         Auth::guard('web')->login($user);
         $request->session()->regenerate();
+        $request->session()->forget(['demo_profile_id', 'member_profile_id']);
 
         return response()->json($user->only(self::FIELDS), 201);
     }
@@ -38,27 +39,43 @@ class Accounts extends Controller
     public function login(Request $request)
     {
         abort_unless($request->hasSession(), 403);
-        $data = $request->validate(['email' => 'required|email|max:254', 'password' => 'required|string|max:72', 'remember' => 'sometimes|boolean']);
+        $data = $request->validate(['email' => 'required|email|max:254', 'password' => 'required|string|max:72', 'remember' => 'sometimes|boolean',
+            'preferred_role' => 'nullable|in:farmer,officer,vendor,company']);
         $remember = (bool) ($data['remember'] ?? false);
-        unset($data['remember']);
+        $preferred = $data['preferred_role'] ?? null;
+        unset($data['remember'], $data['preferred_role']);
         $data['email'] = strtolower($data['email']);
         $guard = Auth::guard('web');
-        if (! $guard->attempt($data + ['demo_owner_id' => null], $remember)) {
+        if (! $guard->attempt($data + ['demo_owner_id' => null, 'member_user_id' => null, fn ($query) => $query->where('role', '<>', 'demo_host')], $remember)) {
             throw ValidationException::withMessages(['email' => [__('auth.failed')]]);
         }
         $request->session()->regenerate();
-        $request->session()->forget('demo_profile_id');
+        $request->session()->forget(['demo_profile_id', 'member_profile_id']);
 
-        $request->setUserResolver(fn () => $guard->user());
+        $principal = $guard->user();
+        $profile = $principal->email_verified_at && $principal->status === 'active' && $preferred && $preferred !== $principal->role
+            ? User::query()->where('member_user_id', $principal->id)->where('role', $preferred)->where('status', 'active')->first()
+            : null;
+        if ($profile) {
+            $request->session()->put('member_profile_id', $profile->id);
+            $request->attributes->set('member_principal', $principal);
+        }
+        $request->setUserResolver(fn () => $profile ?? $principal);
 
         return $this->me($request);
     }
 
     public function me(Request $request): array
     {
-        return $request->user()->only(self::FIELDS) + [
+        $account = $request->user()->only(self::FIELDS);
+        if ($principal = $request->attributes->get('member_principal')) {
+            $account['email'] = $principal->email;
+        }
+
+        return $account + [
             'owner_access' => (bool) ($request->attributes->get('workspace_owner') ?? $request->user())->is_owner,
             'demo_mode' => $request->attributes->has('workspace_owner'),
+            'teacher_demo' => $request->attributes->get('workspace_owner')?->role === 'demo_host',
         ];
     }
 

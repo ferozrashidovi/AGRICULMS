@@ -135,8 +135,7 @@ foreach (json_decode(getenv('CATALOG_TEST_FIXTURES'), true) as $fixture) {
   if (local) {
     stage = "farmer signup, standard and custom crop";
     const farmer = await open();
-    await farmer.goto("/");
-    await link(farmer, "List a crop for sale").click();
+    await farmer.goto("/account?section=listings&create=1");
     await expect(farmer).toHaveURL(/section=listings&create=1/);
     await link(farmer, "Create an account").click();
     await expect(named(farmer, "role")).toHaveValue("farmer");
@@ -152,7 +151,7 @@ foreach (json_decode(getenv('CATALOG_TEST_FIXTURES'), true) as $fixture) {
     await expect(publicPage.getByRole("heading", exact("Aman paddy"))).toBeVisible();
     await publicPage.goto(custom);
     await expect(publicPage.getByRole("heading", exact(customCrop))).toBeVisible();
-    console.log("Chrome: Farmer registered from homepage, saw reference, published standard and custom crops");
+    console.log("Chrome: Farmer registered, saw reference, published standard and custom crops");
 
     stage = "vendor and farmer ordering";
     const vendor = await open();
@@ -191,7 +190,7 @@ foreach (json_decode(getenv('CATALOG_TEST_FIXTURES'), true) as $fixture) {
     stage = "enquiry and reply";
     const company = await open();
     await company.goto(custom);
-    await link(company, "Send purchase enquiry").click();
+    await link(company, "Send as a buying company").click();
     await fill(company, { email: email("company"), password });
     await button(company, "Sign in").click();
     await company.getByLabel("Requested quantity").fill("25");

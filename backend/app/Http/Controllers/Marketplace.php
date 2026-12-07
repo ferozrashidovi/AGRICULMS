@@ -9,6 +9,15 @@ use Illuminate\Support\Facades\DB;
 
 class Marketplace extends Records
 {
+    public function productEnquiries(Request $request)
+    {
+        $vendor = $this->allow($request, 'vendor');
+
+        return DB::table('product_enquiries')->join('products', 'products.id', '=', 'product_enquiries.product_id')
+            ->where('products.vendor_id', $vendor)->latest('product_enquiries.id')
+            ->select(['product_enquiries.*', 'products.name as product_name'])->paginate(25);
+    }
+
     private function publishedProducts(): Builder
     {
         return DB::table('products')->where('available', true)

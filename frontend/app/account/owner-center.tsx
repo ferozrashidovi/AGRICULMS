@@ -5,8 +5,9 @@ import Link from "next/link";
 import { api, type Role } from "../workspace-api";
 
 const names: Record<string,[string,string]> = {
-  users:["ব্যবহারকারী","Users"], advisories:["কৃষি পরামর্শ","Advisory"], products:["বিক্রেতার পণ্য","Vendor products"],
-  orders:["অর্ডার","Orders"], crop_listings:["ফসলের তালিকা","Crop listings"], enquiries:["ক্রয়ের আগ্রহ","Company enquiries"],
+  users:["ব্যবহারকারী","Users"], advisories:["উত্তরহীন প্রশ্ন","Unanswered questions"], products:["প্রকাশিত পণ্যের বিজ্ঞাপন","Published vendor ads"],
+  orders:["অর্ডার","Orders"], crop_listings:["প্রকাশিত ফসল","Published crop listings"], enquiries:["ক্রয়ের আগ্রহ","Company enquiries"],
+  buying_requirements:["কোম্পানির ক্রয়ের চাহিদা","Company buying requirements"],
   market_prices:["বাজারদর","Market prices"], pending:["অনুমোদন বাকি","Pending"], active:["সক্রিয়","Active"],
   suspended:["স্থগিত","Suspended"], rejected:["প্রত্যাখ্যাত","Rejected"], open:["খোলা","Open"],
   assigned:["দায়িত্ব দেওয়া হয়েছে","Assigned"], resolved:["সমাধান হয়েছে","Resolved"], closed:["বন্ধ","Closed"],
@@ -21,7 +22,7 @@ const columns: Record<string,[string,string]> = {
   area:["এলাকা","Area"], category:["ধরন","Category"], stock:["মজুত","Stock"], available:["প্রকাশিত","Published"],
   product_name:["পণ্য","Product"], quantity:["পরিমাণ","Quantity"], district:["জেলা","District"],
   listing_id:["তালিকা নম্বর","Listing number"], product:["পণ্য","Product"], market:["বাজার","Market"],
-  price:["দাম","Price"], observed_on:["তারিখ","Date"],
+  price:["দাম","Price"], observed_on:["তারিখ","Date"], needed_on:["প্রয়োজনের তারিখ","Needed by"],
 };
 type CenterData = {
   counts: Record<string,number>; pending:number;

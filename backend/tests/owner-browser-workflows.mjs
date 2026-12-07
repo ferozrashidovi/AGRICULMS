@@ -44,13 +44,13 @@ try {
     await page.reload();
     await expect(page.getByRole("heading", { name: "Admin Center" })).toBeVisible();
     await page.goto("/");
-    await page.locator('a[href*="section=advisories"]').first().click();
-    await expect(page.getByRole("heading", { name: "My dashboard" })).toBeVisible();
+    await page.locator('a[href="/guest?mode=advice"]').first().click();
+    await expect(page.getByRole("heading", { name: "Ask for agricultural advice" })).toBeVisible();
     await page.goto("/inputs?category=machinery");
     await expect(page.getByRole("heading", { name: "Machinery Market" })).toBeVisible();
     await page.goto("/crops");
     await page.locator('a[href^="/crops?listing="]').first().click();
-    await page.getByRole("link", { name: "Send purchase enquiry" }).click();
+    await page.getByRole("link", { name: "Send as a buying company" }).click();
     await expect(page.getByRole("button", { name: /Buying Company.*Open in demo mode/ })).toBeVisible();
     await page.getByRole("button", { name: /Buying Company.*Open in demo mode/ }).click();
     await expect(page.getByRole("button", { name: "Send enquiry", exact: true })).toBeVisible();

@@ -74,6 +74,19 @@ class ImportPublicDemo extends Command
             DB::table('products')->where('demo_key', 'paddy-reaper')->where('is_demo', true)
                 ->where('name_bn', 'ধান কাটার যন্ত্র')->update(['name_bn' => 'ধান কাটার রিপার']);
 
+            foreach ([
+                ['fertilizer-compost', 'Bagged compost', 'প্যাকেটজাত কম্পোস্ট', 'fertilizer', 25, 30],
+                ['seeds-vegetable', 'Vegetable seed packet', 'সবজির বীজের প্যাকেট', 'seeds', 60, 20],
+            ] as [$key, $name, $nameBn, $category, $price, $stock]) {
+                $created += $this->insert('products', $key, [
+                    'vendor_id' => $vendor, 'name' => $name, 'name_bn' => $nameBn, 'category' => $category,
+                    'description' => 'Sample listing for the farm supplies catalogue.',
+                    'description_bn' => 'কৃষি উপকরণের ক্যাটালগের নমুনা বিজ্ঞাপন।',
+                    'unit' => $category === 'fertilizer' ? 'kg' : 'piece', 'price' => $price, 'stock' => $stock,
+                    'area' => 'narayanganj', 'available' => true,
+                ]);
+            }
+
             return $created;
         });
 
