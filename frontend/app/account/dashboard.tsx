@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { Activity, Bell, ChevronRight, CircleCheck, ClipboardList, Clock3, CloudSun, FolderOpen, Inbox, LayoutDashboard, MessageSquare, Package, Plus, ShieldCheck, ShoppingBag, Sprout, Tags, UserRound, Users, Wheat, type LucideIcon } from "lucide-react";
+import { Activity, Bell, ChevronRight, CircleCheck, ClipboardList, Clock3, CloudSun, FolderOpen, Inbox, LayoutDashboard, MessageSquare, Package, Plus, ShieldCheck, ShoppingBag, Tags, UserRound, Users, Wheat, type LucideIcon } from "lucide-react";
 import { api, ApiError, submissionId, type Account, type Role } from "../workspace-api";
 import { areas, type Area } from "../farm-data";
 import { Weather } from "../farm-updates";
@@ -10,6 +10,7 @@ import { ResponsiveNav } from "../responsive-nav";
 import { catalogLabel, categories, crops, placeLabel, units } from "../public-catalog";
 import CatalogForm from "./catalog-form";
 import { RequirementWorkspace } from "../buying-requirements";
+import { DashboardActions } from "./dashboard-overview";
 
 type Language = "bn" | "en";
 type Translate = (bn: string, en: string) => string;
@@ -78,7 +79,7 @@ const labels: Record<string, [string, string]> = {
   "order.cancelled": ["অর্ডার বাতিল হয়েছে", "Order cancelled"],
 };
 const sections: Record<Role, string[]> = {
-  farmer: ["advisories", "products", "orders", "listings", "buying-requirements", "enquiries", "notices", "weather", "prices"],
+  farmer: ["advisories", "products", "orders", "listings", "buying-requirements", "enquiries", "notices", "prices"],
   officer: ["advisories", "notices", "weather", "prices"],
   vendor: ["products", "orders", "product-enquiries", "notices", "weather", "prices"],
   company: ["listings", "buying-requirements", "enquiries", "notices", "weather", "prices"],
@@ -88,7 +89,7 @@ const firstAction: Record<Role, [string, string, string]> = {
   farmer: ["পরামর্শ চাইুন", "Request advice", "advisories&create=1"],
   officer: ["নতুন আবেদন", "New cases", "advisories&status=open"],
   vendor: ["পণ্য বা কৃষিযন্ত্র যোগ করুন", "Add a product or machine", "products&create=1"],
-  company: ["ফসল খুঁজুন", "Find crops", "listings"],
+  company: ["প্রথম চাহিদা প্রকাশ করুন", "Publish your first requirement", "buying-requirements#publish-requirement"],
   admin: ["অপেক্ষায় থাকা আবেদন", "Pending applications", "users&status=pending"],
 };
 const fields: Record<string, Field[]> = {
@@ -207,12 +208,12 @@ function Purchase({ entry, mutate, t }: { entry: Entry; mutate: Mutation; t: Tra
   </form>;
 }
 
-export default function Dashboard({ account, language, section, record, initialStatus, startNew, intent, onExpired }: {
+export default function Dashboard({ account, language, section, record, initialStatus, startNew, intent, onExpired, onNoticeChange }: {
   account: Account; language: Language; section: string; record: string | null;
-  initialStatus: string; startNew: boolean; intent: string | null; onExpired: () => void;
+  initialStatus: string; startNew: boolean; intent: string | null; onExpired: () => void; onNoticeChange: () => void;
 }) {
   const t: Translate = (bn, en) => language === "bn" ? bn : en;
-  const menu = ["overview", ...sections[account.role], "profile"];
+  const menu = ["overview", ...sections[account.role], ...(account.role === "admin" ? ["notices"] : []), "profile"];
   const current = menu.includes(section) ? section : "overview";
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Page | Entry | Overview | null>(null);
@@ -220,7 +221,6 @@ export default function Dashboard({ account, language, section, record, initialS
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
   const [filter, setFilter] = useState(() => initialStatus ? new URLSearchParams({ status: initialStatus }).toString() : "");
-  const [unread, setUnread] = useState(0);
   const filterForm = useRef<HTMLFormElement>(null);
   const [selected, setSelected] = useState<Entry | undefined>();
   const [saved, setSaved] = useState(false);
@@ -228,15 +228,6 @@ export default function Dashboard({ account, language, section, record, initialS
   const recordSections = ["advisories", "orders", "enquiries", "listings", "products"];
   const detail = Boolean(record && recordSections.includes(current));
   const apiPath = current === "users" || current === "activity" ? "/admin/" + current : "/" + current;
-
-  useEffect(() => {
-    if (current === "overview" || !sections[account.role].includes("notices")) return;
-    let active = true;
-    api<{ unread: number }>("/notices?status=unread").then((result) => {
-      if (active) setUnread(result.unread);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [account.role, current, revision]);
 
   useEffect(() => {
     if (["profile", "weather", "system", "buying-requirements"].includes(current)) return;
@@ -258,6 +249,7 @@ export default function Dashboard({ account, language, section, record, initialS
       throw failure;
     }
     setSaved(true); setSelected(undefined); setRevision((value) => value + 1);
+    if (current === "notices") onNoticeChange();
   };
   const url = (key: string, id?: number) => `/account?section=${key}${id ? "&record=" + id : ""}`;
   const saveSection = ["products", "listings", "prices"].includes(current) && (
@@ -294,7 +286,7 @@ export default function Dashboard({ account, language, section, record, initialS
     : current === "users" ? [searchField, ["role", "রোল", "Role", "select", ["farmer", "officer", "vendor", "company", "admin"]], statusField(["pending", "active", "rejected", "suspended"])]
     : current === "advisories" ? [searchField, statusField(["open", "assigned", "resolved"])]
     : current === "orders" ? [searchField, statusField(["placed", "accepted", "processing", "delivered", "cancelled"])]
-    : current === "notices" ? [statusField(["unread"])] : [];
+    : current === "notices" ? [statusField(["unread"])] : current === "enquiries" ? [statusField(["pending", "answered"])] : [];
   function renderEntry(entry: Entry) {
     const status = String(entry.status ?? "");
     const name = String(entry.title ?? (language === "bn" ? entry.name_bn : null) ?? entry.name ?? entry.product_name
@@ -349,22 +341,25 @@ export default function Dashboard({ account, language, section, record, initialS
   }
   const SectionIcon = sectionIcons[current] ?? LayoutDashboard;
   const showAdminPanel = account.role === "admin" && account.owner_access && !account.demo_mode;
+  const recent = Object.entries(overview?.recent ?? {}).flatMap(([key, entries]) => entries.map((entry) => ({ key, entry })))
+    .sort((left, right) => String(right.entry.created_at).localeCompare(String(left.entry.created_at)) || right.entry.id - left.entry.id)
+    .slice(0, 3);
   const advisorySummary = current === "advisories" && !detail && data && "summary" in data ? (data as Page).summary : undefined;
-  return <section className="mt-5 grid gap-4">
-    <ResponsiveNav label={t("ড্যাশবোর্ড মেনু", "Dashboard menu")} menu={t("মেনু", "Menu")} close={t("মেনু বন্ধ করুন", "Close menu")} className="dashboard-nav">
+  const navigation = <ResponsiveNav label={t("ড্যাশবোর্ড মেনু", "Dashboard menu")} menu={t("মেনু", "Menu")} close={t("মেনু বন্ধ করুন", "Close menu")} className="dashboard-nav">
       {showAdminPanel && <Link className="gap-2" href={url("center")}><ShieldCheck size={17} aria-hidden="true" />{t("অ্যাডমিন প্যানেল", "Admin Panel")}</Link>}
       {menu.map((key) => {
         const Icon = sectionIcons[key] ?? LayoutDashboard;
-        return <Link className="gap-2" key={key} href={url(key)} aria-current={current === key ? "page" : undefined}><Icon size={17} aria-hidden="true" />{label(key, t)}{key === "notices" && (overview?.unread ?? unread) > 0 && <span aria-hidden="true"> ({overview?.unread ?? unread})</span>}</Link>;
+        return <Link className="gap-2" key={key} href={url(key)} aria-current={current === key ? "page" : undefined}><Icon size={17} aria-hidden="true" />{label(key, t)}</Link>;
       })}
-    </ResponsiveNav>
-    {current !== "profile" && <><div className={current === "advisories" || current === "overview" ? "workspace-banner" : "workspace-heading"}>
+    </ResponsiveNav>;
+  return <section className="mt-4 grid gap-4">
+    {current !== "overview" && navigation}
+    {current !== "profile" && <>{current === "overview" ? <DashboardActions role={account.role} owner={Boolean(showAdminPanel)} attention={overview?.attention} t={t} /> : <div className={current === "advisories" ? "workspace-banner" : "workspace-heading"}>
       <span className="service-icon"><SectionIcon size={24} aria-hidden="true" /></span>
       <h2>{label(current, t)}</h2>
-      {current === "overview" && showAdminPanel && <Link className="primary !mt-0 gap-2" href={url("center")}><ShieldCheck size={18} aria-hidden="true" />{t("অ্যাডমিন প্যানেল খুলুন", "Open Admin Panel")}</Link>}
       {current === "advisories" && !detail && account.role === "farmer" && !startNew && <Link className="primary !mt-0 gap-2" href={url("advisories&create=1")}><Plus size={18} aria-hidden="true" />{t("পরামর্শ চাইুন", "Request advice")}</Link>}
       {catalogKind && !detail && !startNew && <Link className="primary !mt-0 gap-2" href={url(current + "&create=1")}><Plus size={18} aria-hidden="true" />{catalogAction}</Link>}
-    </div>
+    </div>}
       {detail && <Link href={url(current)} className="card-link">{t("তালিকায় ফিরুন", "Back to list")}</Link>}
       {saved && <div>
         <p role="status">{t("পরিবর্তন সংরক্ষিত হয়েছে।", "Changes saved.")}</p>
@@ -417,35 +412,30 @@ export default function Dashboard({ account, language, section, record, initialS
         </details>}
         {loading && <p role="status">{t("লোড হচ্ছে…", "Loading…")}</p>}
         {!loading && !error && (overview ? <>
-          <div className="quick-actions">
-            <Link className="primary !mt-0 gap-2" href={url(firstAction[account.role][2])}><Plus size={18} aria-hidden="true" />{t(firstAction[account.role][0], firstAction[account.role][1])}</Link>
-            {menu.includes("notices") && <Link className="secondary gap-2" href={url("notices&status=unread")}><Bell size={18} aria-hidden="true" />{t("অপঠিত নোটিফিকেশন", "Unread notifications")} · {number(overview.unread, t)}</Link>}
-            {account.role === "farmer" && <Link className="secondary gap-2" href={url("listings&create=1")}><Sprout size={18} aria-hidden="true" />{t("বিক্রির জন্য ফসল তালিকাভুক্ত করুন", "List a crop for sale")}</Link>}
-            {account.role === "vendor" && <Link className="secondary gap-2" href={url("orders&status=placed")}><Package size={18} aria-hidden="true" />{t("আসা অর্ডার", "Incoming orders")}</Link>}
-            {account.role === "company" && <><Link className="secondary" href={url("buying-requirements")}>{t("ক্রয়ের চাহিদা প্রকাশ করুন", "Publish a buying requirement")}</Link>
-              <Link className="secondary" href={url("enquiries")}>{t("পাঠানো আগ্রহ ও কৃষকের উত্তর", "Sent enquiries and farmer replies")}</Link></>}
-            {account.role === "admin" && <Link className="secondary gap-2" href={url("system")}><Activity size={18} aria-hidden="true" />{label("system", t)}</Link>}
-          </div>
-          {account.role === "officer" && <div className="flex flex-wrap gap-3">{["open", "assigned", "resolved"].map((status) => <Link key={status} className="secondary" href={url("advisories&status=" + status)}>{status === "assigned" ? t("আমার দায়িত্বে", "Assigned to me") : label(status, t)} · {number(overview.attention[status] ?? 0, t)}</Link>)}</div>}
-          {account.role === "vendor" && <p><Link className="card-link" href={url("products&status=low")}>{label("low", t)} · {number(overview.attention.low ?? 0, t)}</Link> · {t("বিক্রির জন্য চালু, মজুত ৫ বা কম", "Available for sale, 5 units or fewer")}</p>}
-          {account.role === "admin" && <div className="flex flex-wrap gap-3">{["pending", "active", "suspended"].map((status) => <Link key={status} className="secondary" href={url("users&status=" + status)}>{label(status, t)} · {number(overview.attention[status] ?? 0, t)}</Link>)}</div>}
-          {overview.sales && <article><h3>{t("বিক্রির হিসাব", "Sales overview")}</h3><p>{t("ঢাকা সময় অনুযায়ী চলতি মাসে জমা হওয়া ও সরবরাহ সম্পন্ন অর্ডার", "Delivered orders placed in the current month, Dhaka time")} · {number(overview.sales.month, t)}</p><p>{label("orders", t)} · {number(overview.sales.order_count, t)} · ৳{number(overview.sales.total, t)}</p><Link className="card-link" href={url("orders&status=delivered")}>{t("সব সরবরাহ হওয়া অর্ডার", "All delivered orders")}</Link></article>}
-          <div className="metric-grid">{Object.entries(overview.counts).map(([key, count]) => <Metric key={key} Icon={sectionIcons[key] ?? FolderOpen} title={label(key, t)} value={number(count, t)} href={menu.includes(key) ? url(key) : undefined} />)}</div>
-          <h3>{t("সাম্প্রতিক রেকর্ড", "Recent records")}</h3>
-          {Object.values(overview.recent).every((entries) => !entries.length) && <div className="workspace-empty"><FolderOpen size={25} aria-hidden="true" /><p>{t("এখনো কোনো কাজের রেকর্ড নেই।", "No activity yet.")}</p></div>}
-          <div className="grid gap-3 sm:grid-cols-2">{Object.entries(overview.recent).filter(([, entries]) => entries.length).map(([key, entries]) => {
-            const Icon = sectionIcons[key] ?? FolderOpen;
-            return <article className="dashboard-record" key={key}><h3 className="flex items-center gap-2"><Icon size={19} aria-hidden="true" />{label(key, t)}</h3>
-              <ul className="recent-list">{entries.map((entry) => {
+          <section className="dashboard-recent">
+            <h3>{t("সাম্প্রতিক কাজ", "Recent activity")}</h3>
+            {!recent.length ? <div className="workspace-empty"><FolderOpen size={25} aria-hidden="true" />
+              <p>{t("এখনো কোনো কাজের রেকর্ড নেই।", "No activity yet.")}</p>
+              <Link className="secondary" href={url(firstAction[account.role][2])}>{t(...firstAction[account.role].slice(0, 2) as [string, string])}</Link>
+            </div> : <ul>
+              {recent.map(({ key, entry }) => {
+                const Icon = sectionIcons[key] ?? FolderOpen;
                 const name = String(entry.title ?? entry.product_name ?? entry.crop ?? entry.name ?? "#" + entry.id);
-                return <li key={entry.id} className="break-words">
-                  {menu.includes(key) && recordSections.includes(key)
-                    ? <Link className="recent-name" href={url(key, entry.id)}>{name}<ChevronRight size={17} aria-hidden="true" /></Link> : <strong>{name}</strong>}
-                  <p>{date(entry.created_at, language)}{Boolean(entry.status) && " · " + label(String(entry.status), t)}</p>
-                </li>;
-              })}</ul>
-            </article>;
-          })}</div>
+                const status = key === "listings" && entry.status === "open" ? t("প্রকাশিত", "Published") : label(String(entry.status ?? ""), t);
+                const target = menu.includes(key) && recordSections.includes(key) ? url(key, entry.id) : showAdminPanel ? url("center") : undefined;
+                const content = <><Icon className="dashboard-recent-icon" size={20} aria-hidden="true" /><span className="dashboard-recent-name">
+                  <strong>{name}</strong><small>{[entry.crop && key === "advisories" ? String(entry.crop) : "", entry.area ? String(entry.area) : "", date(entry.created_at, language)].filter(Boolean).join(" · ")}</small>
+                </span>{entry.status ? <span className="status-pill" data-tone={["open", "placed", "pending"].includes(String(entry.status)) && key !== "listings" ? "pending" : undefined}>{status}</span> : null}</>;
+                return <li key={key + entry.id}>{target ? <Link className="dashboard-recent-row" href={target}>{content}</Link> : <div className="dashboard-recent-row">{content}</div>}</li>;
+              })}
+            </ul>}
+          </section>
+          {overview.sales && <article id="vendor-sales" tabIndex={-1}><h3>{t("বিক্রির হিসাব", "Sales overview")}</h3>
+            <p>{t("ঢাকা সময় অনুযায়ী চলতি মাসে জমা হওয়া ও সরবরাহ সম্পন্ন অর্ডার", "Delivered orders placed in the current month, Dhaka time")} · {number(overview.sales.month, t)}</p>
+            <p>{label("orders", t)} · {number(overview.sales.order_count, t)} · ৳{number(overview.sales.total, t)}</p>
+            <Link className="card-link" href={url("orders&status=delivered")}>{t("সব সরবরাহ হওয়া অর্ডার", "All delivered orders")}</Link>
+          </article>}
+          {account.role === "farmer" && <Link className="secondary justify-self-start" href={url("prices")}>{t("বাজারদর দেখুন", "View market prices")}</Link>}
         </> : detail && data ? renderEntry(data as Entry) : rows.length ? <div className="grid gap-3 sm:grid-cols-2">{rows.map(renderEntry)}</div> : <div className="workspace-empty">
           <Inbox size={26} aria-hidden="true" />
           <p>{filter ? t("এই ফিল্টারে কোনো রেকর্ড নেই।", "No records match this filter.") : current === "advisories" && account.role === "officer" ? t("এখন কোনো নতুন আবেদন নেই।", "There are no new requests right now.") : t("এখনো কোনো রেকর্ড নেই।", "There are no records yet.")}</p>
@@ -457,6 +447,7 @@ export default function Dashboard({ account, language, section, record, initialS
         </div>}
       </>}
     </>}
+    {current === "overview" && navigation}
   </section>;
 }
 

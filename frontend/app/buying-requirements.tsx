@@ -70,7 +70,7 @@ export function RequirementWorkspace({ language, company, onExpired }: { languag
   return <section className="grid gap-4">
     {status === "saved" && <p role="status">{t("সংরক্ষিত হয়েছে।", "Saved.")}</p>}
     {status === "error" && <p role="alert">{t("কাজটি সম্পন্ন হয়নি। তথ্য দেখে আবার চেষ্টা করুন।", "Could not complete the action. Check your details and retry.")}</p>}
-    {company && <form className="dashboard-card grid max-w-xl gap-3" onSubmit={send}>
+    {company && <form id="publish-requirement" className="dashboard-card grid max-w-xl gap-3" onSubmit={send}>
       <h3>{t("ক্রয়ের চাহিদা প্রকাশ করুন", "Publish a buying requirement")}</h3>
       {[
         ["crop", t("ফসল", "Crop"), "text", 100], ["district", t("জেলা", "District"), "text", 80],
@@ -80,6 +80,8 @@ export function RequirementWorkspace({ language, company, onExpired }: { languag
         {...(type === "number" ? { min: "0.01", max: "9999999999.99", step: "0.01" } : { maxLength: Number(length) || undefined })} /></label>)}
       <button disabled={busy} className="primary">{t("চাহিদা প্রকাশ করুন", "Publish requirement")}</button>
     </form>}
+    <div id="my-requirements" className="grid gap-3">
+    {company && <h3>{t("আমার চাহিদা", "My requirements")}</h3>}
     {items?.data.map((item) => <article className="dashboard-card grid gap-2 break-words" key={item.id}>
       <RequirementSummary item={item} language={language} />
       {company ? <>
@@ -94,6 +96,7 @@ export function RequirementWorkspace({ language, company, onExpired }: { languag
         <button className="secondary" disabled={busy}>{t("আমার তালিকা দিয়ে সাড়া দিন", "Respond with my listing")}</button>
       </form> : <p>{t("সাড়া দিতে আগে নিজের ফসলের একটি খোলা তালিকা দিন।", "Publish a crop listing to respond.")}</p>}
     </article>)}
+    </div>
     {items && <CatalogPagination page={page} last={items.last_page} onChange={setPage} language={language} />}
   </section>;
 }

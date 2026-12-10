@@ -99,8 +99,8 @@ try {
   await page.getByLabel("Description", { exact: true }).fill("Test question");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Changes saved.")).toBeVisible();
-  await page.getByLabel("Demo role").selectOption("officer");
-  await page.getByRole("button", { name: "Switch role" }).click();
+  await page.getByLabel("Change demo role").click();
+  await page.getByRole("button", { name: "Agricultural Officer", exact: true }).click();
   await expect(page.getByText("Demo mode · Agricultural Officer", { exact: true })).toBeVisible();
   await page.goto("/account?section=advisories");
   await expect(page.getByRole("heading", { name: topic })).toBeVisible();
@@ -116,8 +116,8 @@ try {
   await expect(other.getByRole("heading", { name: topic })).toHaveCount(0);
   console.log("Chrome teacher demo switches roles in one session and isolates other visitors");
 
-  await page.getByLabel("Demo role").selectOption("company");
-  await page.getByRole("button", { name: "Switch role" }).click();
+  await page.getByLabel("Change demo role").click();
+  await page.getByRole("button", { name: "Buying Company", exact: true }).click();
   await expect(page.getByText("Demo mode · Buying Company", { exact: true })).toBeVisible();
   await page.goto("/account?section=buying-requirements");
   await page.getByLabel("Crop", { exact: true }).fill("Aman paddy");
@@ -127,15 +127,15 @@ try {
   await page.getByLabel("Needed by").fill(new Date(Date.now() + 86400000 * 3).toISOString().slice(0, 10));
   await page.getByRole("button", { name: "Publish requirement" }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-  await page.getByLabel("Demo role").selectOption("farmer");
-  await page.getByRole("button", { name: "Switch role" }).click();
+  await page.getByLabel("Change demo role").click();
+  await page.getByRole("button", { name: "Farmer", exact: true }).click();
   await expect(page.getByText("Demo mode · Farmer", { exact: true })).toBeVisible();
   await page.goto("/account?section=buying-requirements");
   await page.getByLabel("Private message").fill("My crop is available.");
   await page.getByRole("button", { name: "Respond with my listing" }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-  await page.getByLabel("Demo role").selectOption("company");
-  await page.getByRole("button", { name: "Switch role" }).click();
+  await page.getByLabel("Change demo role").click();
+  await page.getByRole("button", { name: "Buying Company", exact: true }).click();
   await expect(page.getByText("Demo mode · Buying Company", { exact: true })).toBeVisible();
   await page.goto("/account?section=buying-requirements");
   await page.getByRole("button", { name: "Farmer responses" }).click();

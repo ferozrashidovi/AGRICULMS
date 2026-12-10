@@ -8,6 +8,13 @@ const password = randomUUID();
 const tag = randomUUID().slice(0, 7);
 const expect = playwrightExpect.configure({timeout: 15_000});
 const roles = { farmer:"কৃষক", officer:"কৃষি কর্মকর্তা", vendor:"বিক্রেতা", company:"ক্রয়কারী প্রতিষ্ঠান", admin:"প্রশাসক" };
+const cardTargets = {
+  farmer: ["advisories", "products", "orders", "listings", "buying-requirements", "enquiries"],
+  officer: ["advisories&status=open", "advisories&status=assigned", "advisories&status=resolved"],
+  vendor: ["products", "products&create=1", "products&status=low", "orders&status=placed", "overview#vendor-sales"],
+  company: ["listings", "buying-requirements#publish-requirement", "buying-requirements#my-requirements", "enquiries", "enquiries&status=answered"],
+  admin: ["users&status=pending", "users", "prices", "activity", "system"],
+};
 const fixture = `<?php
 require 'backend/vendor/autoload.php';
 $app = require 'backend/bootstrap/app.php';
@@ -24,11 +31,12 @@ const profiles = [
 ].filter(({name}) => !requestedProfiles || requestedProfiles.includes(name));
 if (profiles.length === 0) throw new Error("Select desktop, phone or mobile browser profiles.");
 const captures = process.env.AGRICULMS_CAPTURE_DIR;
+const dashboardOnly = process.env.AGRICULMS_DASHBOARD_ONLY === "1";
 if (captures) await mkdir(captures, { recursive:true });
-async function capture(page, filename) {
+async function capture(page, filename, fullPage = false) {
   if (!captures) return;
   await page.evaluate(() => document.fonts.ready.then(() => window.scrollTo(0,0)));
-  await page.screenshot({path:`${captures}/${filename}.png`,animations:"disabled",style:"nextjs-portal { display:none; }"});
+  await page.screenshot({path:`${captures}/${filename}.png`,fullPage,animations:"disabled",style:"nextjs-portal { display:none; }"});
 }
 execFileSync(".tools/php/php.exe", [], { input: fixture, env: {
   ...process.env, DB_DATABASE:"agriculms_test",
@@ -64,14 +72,14 @@ async function go(p,name) {
   await link.click();
   await expect(p).toHaveURL(new URL(href,baseURL).href);
   await expect(p.locator("nav a[aria-current='page']")).toHaveAttribute("href",href);
-  await expect(p.getByRole("heading",exact(name))).toBeVisible();
+  await expect(name === "সারাংশ" ? p.locator("[data-dashboard-heading]") : p.getByRole("heading",exact(name))).toBeVisible();
   await layout(p);
 }
 async function login(p,email) {
   await p.goto("/account");
   await fill(p,{email,password});
   await action(p,"লগইন করুন").click();
-  await expect(p.getByRole("heading",exact("আমার ড্যাশবোর্ড"))).toBeVisible();
+  await expect(p.getByLabel("প্রোফাইল মেনু")).toBeVisible();
 }
 async function newRecord(p,data,retry = false) {
   const panel=p.locator("details").filter({hasText:/নতুন রেকর্ড|পণ্য যোগ করুন|ফসলের তালিকা দিন/});
@@ -89,6 +97,7 @@ async function newRecord(p,data,retry = false) {
 }
 function recordLink(scope) { return scope.getByRole("link",exact("বিস্তারিত")); }
 async function logout(p) {
+  await p.getByLabel("প্রোফাইল মেনু").click();
   await action(p,"লগআউট").click();
   await expect(action(p,"লগইন করুন")).toBeVisible();
   await expect(menu(p)).toHaveCount(0);
@@ -125,8 +134,31 @@ for (const {name,...options} of profiles) {
       const page=pages[role]=await open();
       await login(page,`${role}-${name}-${tag}@agriculms.test`);
       await expect(page.getByText(label+" · সক্রিয়",exact(label+" · সক্রিয়"))).toBeVisible();
+      const cards = page.locator(".dashboard-action");
+      await expect(cards).toHaveCount(cardTargets[role].length);
+      expect(await cards.evaluateAll((links) => links.map((link) => link.getAttribute("href")))).toEqual(cardTargets[role].map((item) => "/account?section=" + item));
+      await page.getByLabel("প্রোফাইল মেনু").click();
+      await expect(page.getByRole("link", exact("আমার প্রোফাইল"))).toBeVisible();
+      await page.getByLabel("প্রোফাইল মেনু").click();
+      await expect(page.locator(".dashboard-bell")).toBeVisible();
+      await page.getByLabel("ভাষা").selectOption("en");
+      await expect(page.getByRole("button", exact("Sign out"))).toHaveCount(0);
+      await expect(page.getByRole("heading", exact("Recent activity"))).toBeVisible();
+      await layout(page);
+      await page.getByLabel("Language").selectOption("bn");
+      if (role === "farmer") await expect(page.getByRole("link", exact("আমার ফসল কেনার অনুরোধ"))).toBeVisible();
       if (name === "desktop") {
-        await expect(page.getByRole("heading",exact("সাম্প্রতিক রেকর্ড"))).toBeVisible();
+        for (const [index, target] of cardTargets[role].entries()) {
+          await cards.nth(index).click();
+          await expect(page).toHaveURL(baseURL + "/account?section=" + target);
+          const anchor = target.split("#")[1];
+          await expect(anchor ? page.locator("#" + anchor) : page.locator(".workspace-heading h2, .workspace-banner h2")).toBeVisible();
+          await page.goBack();
+          await expect(page.locator("[data-dashboard-heading]")).toBeVisible();
+        }
+      }
+      if (name === "desktop") {
+        await expect(page.getByRole("heading",exact("সাম্প্রতিক কাজ"))).toBeVisible();
         await capture(page,({farmer:"02-farmer",officer:"03-officer",vendor:"04-vendor",company:"05-company",admin:"06-admin"})[role]);
       }
       await openMenu(page);
@@ -136,7 +168,7 @@ for (const {name,...options} of profiles) {
     const {farmer,officer,vendor,company,admin}=pages;
     await expect(vendor.getByRole("heading",exact("বিক্রির হিসাব"))).toBeVisible();
     await expect(company.getByRole("link",exact("ফসল খুঁজুন"))).toBeVisible();
-    await officer.getByRole("link",exact("নতুন আবেদন")).click();
+    await officer.getByRole("link",{name:/^নতুন প্রশ্ন/}).click();
     await expect(officer.locator('select[name="status"]')).toHaveValue("open");
     await action(officer,"ফিল্টার সরান").click();
     await expect(officer.locator('select[name="status"]')).toHaveValue("");
@@ -171,10 +203,15 @@ for (const {name,...options} of profiles) {
     await officer.locator('[name="resolve"]').check();
     await action(officer,"উত্তর পাঠান").click();
     await expect(officer.getByText(answer,{exact:true})).toBeVisible();
-    await go(farmer,"নোটিফিকেশন");
+    await farmer.bringToFront();
+    const bell = farmer.locator(".dashboard-bell");
+    await expect(bell.locator(".dashboard-bell-count")).toBeVisible();
+    await bell.click();
+    await expect(farmer.getByRole("heading",exact("নোটিফিকেশন"))).toBeVisible();
     await article(farmer,"পরামর্শের উত্তর").getByRole("link",exact("রেকর্ড খুলুন")).click();
     await expect(farmer).toHaveURL(/section=advisories&record=\d+/);
     await expect(article(farmer,topic).getByText(answer,{exact:true})).toBeVisible();
+    await expect(bell.locator(".dashboard-bell-count")).toHaveCount(0);
     await layout(farmer);
     console.log(name+": advisory and notification passed");
 
@@ -240,6 +277,7 @@ for (const {name,...options} of profiles) {
     await expect(article(farmer,crop)).toContainText("পরিমাণ · ৪০.০০ / কেজি");
     console.log(name+": enquiry, response and unchanged quantity passed");
 
+    if (!dashboardOnly) {
     stage="admin approval and quote";
     const pending=await open();
     const email=`pending-${name}-${tag}@agriculms.test`;
@@ -377,12 +415,18 @@ for (const {name,...options} of profiles) {
       console.log(name+": registration, language, profile and expired session passed");
     }
 
+    }
     if (name === "desktop" && captures) {
       for (const [role, filename] of Object.entries({farmer:"02-farmer",officer:"03-officer",vendor:"04-vendor",company:"05-company",admin:"06-admin"})) {
         await go(pages[role],"সারাংশ");
-        await expect(pages[role].getByRole("heading",exact("সাম্প্রতিক রেকর্ড"))).toBeVisible();
+        await expect(pages[role].getByRole("heading",exact("সাম্প্রতিক কাজ"))).toBeVisible();
         await capture(pages[role],filename);
       }
+    }
+    if (name === "phone" && captures) {
+      await go(farmer,"সারাংশ");
+      await expect(farmer.getByRole("heading",exact("সাম্প্রতিক কাজ"))).toBeVisible();
+      await capture(farmer,"07-farmer-mobile",true);
     }
     stage="five role logout";
     for (const page of Object.values(pages)) await logout(page);

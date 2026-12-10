@@ -35,7 +35,7 @@ try {
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Admin Center" })).toBeVisible({ timeout: 20_000 });
     await page.getByRole("link", { name: "Back to dashboard" }).click();
-    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Administrator dashboard" })).toBeVisible();
     await page.getByRole("link", { name: "Open Admin Panel" }).click();
     await expect(page.getByRole("heading", { name: "Admin Center" })).toBeVisible();
     const cookies = await context.cookies();
@@ -54,6 +54,7 @@ try {
     await expect(page.getByRole("button", { name: /Buying Company.*Open in demo mode/ })).toBeVisible();
     await page.getByRole("button", { name: /Buying Company.*Open in demo mode/ }).click();
     await expect(page.getByRole("button", { name: "Send enquiry", exact: true })).toBeVisible();
+    await page.getByLabel("Change demo role").click();
     await page.getByRole("button", { name: "Return to administration" }).click();
     await expect(page.getByRole("heading", { name: "Admin Center" })).toBeVisible();
     const other = await context.newPage();
@@ -65,6 +66,7 @@ try {
       await expect(other.getByText(`Demo mode · ${role}`, { exact: true })).toBeVisible();
       await page.reload();
       await expect(page.getByText(`Demo mode · ${role}`, { exact: true })).toBeVisible();
+      await page.getByLabel("Change demo role").click();
       await page.getByRole("button", { name: "Return to administration" }).click();
       await expect(page.getByRole("heading", { name: "Admin Center" })).toBeVisible();
     }
@@ -74,6 +76,7 @@ try {
     await page.reload();
     await expect(page.getByRole("heading", { name: "প্রশাসন কেন্দ্র" })).toBeVisible();
     await page.getByLabel("ভাষা").selectOption("en");
+    await page.getByLabel("Profile menu").click();
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(other.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
     await context.close();

@@ -38,7 +38,7 @@ async function login(page, role, path = "/account", bangla = false) {
   await page.goto(path);
   await fill(page, { email: email(role), password });
   await button(page, bangla ? "লগইন করুন" : "Sign in").click();
-  await expect(page.getByRole("heading", exact(bangla ? "আমার ড্যাশবোর্ড" : "My dashboard"))).toBeVisible();
+  await expect(page.getByLabel(bangla ? "প্রোফাইল মেনু" : "Profile menu")).toBeVisible();
 }
 
 async function checkFit(page) {
@@ -224,6 +224,7 @@ foreach (json_decode(getenv('CATALOG_TEST_FIXTURES'), true) as $fixture) {
       await expect(phone.getByRole("combobox", exact("Crop name"))).toHaveValue("onion");
       await expect(named(phone, "upazila")).toHaveValue("সোনারগাঁ");
       await checkFit(phone);
+      await phone.getByLabel("Profile menu").click();
       await button(phone, "Sign out").click();
       await expect(button(phone, "Sign in")).toBeVisible();
       await login(phone, "vendor", "/account?section=products&create=1");

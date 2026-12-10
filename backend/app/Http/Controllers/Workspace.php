@@ -50,7 +50,8 @@ class Workspace extends Records
                 'listings' => DB::table('crop_listings')->where('farmer_id', $id),
                 'enquiries' => DB::table('enquiries')->whereIn('listing_id', DB::table('crop_listings')->where('farmer_id', $id)->select('id')),
             ],
-            'officer' => ['advisories' => DB::table('advisories')->where('officer_id', $id)],
+            'officer' => ['advisories' => DB::table('advisories')->whereIn('farmer_id', PublicCatalog::visibleOwners('farmer'))
+                ->where(fn ($query) => $query->where('officer_id', $id)->orWhere('status', 'open'))],
             'vendor' => [
                 'products' => DB::table('products')->where('vendor_id', $id),
                 'orders' => DB::table('orders')->where('vendor_id', $id),
@@ -66,13 +67,16 @@ class Workspace extends Records
             $counts[$module] = (clone $query)->count();
             if ($module !== 'users') {
                 $columns = match ($module) {
-                    'advisories' => ['title', 'status'],
+                    'advisories' => ['title', 'status', 'crop', 'area'],
                     'orders' => ['product_name', 'status'],
                     'listings' => ['crop', 'status'],
                     'enquiries' => ['status'],
                     'products' => ['name'],
                 };
-                $recent[$module] = $query->latest('id')->limit(2)->get(['id', 'created_at', ...$columns]);
+                if ($role === 'vendor' && $module === 'products') {
+                    $query->where('available', true)->where('stock', '<=', 5);
+                }
+                $recent[$module] = $query->latest('created_at')->latest('id')->limit(3)->get(['id', 'created_at', ...$columns]);
             }
         }
 

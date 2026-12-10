@@ -244,7 +244,13 @@ class CropMarket extends Records
 
     public function enquiries(Request $request)
     {
-        return $this->scoped($request)->latest('enquiries.id')->paginate(25);
+        $filters = $request->validate(['status' => 'nullable|in:pending,answered']);
+        $query = $this->scoped($request);
+        if ($status = $filters['status'] ?? null) {
+            $query->where('enquiries.status', $status);
+        }
+
+        return $query->latest('enquiries.id')->paginate(25);
     }
 
     public function show(Request $request, int $enquiry)
