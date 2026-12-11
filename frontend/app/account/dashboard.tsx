@@ -398,6 +398,7 @@ export default function Dashboard({ account, language, section, record, initialS
     {current !== "profile" && <>{current === "overview" ? <DashboardActions role={account.role} owner={Boolean(showAdminPanel)} attention={overview?.attention} t={t} /> : <div className={current === "advisories" ? "workspace-banner advisory-illustrated" : "workspace-heading"}>
       <span className="service-icon"><SectionIcon size={24} aria-hidden="true" /></span>
       <h2>{label(current, t)}</h2>
+      {current === "product-enquiries" && !detail && account.role === "farmer" && <Link className="secondary" href={url("products")}>{t("কৃষি উপকরণ দেখুন", "Browse farm supplies")}</Link>}
       {current === "advisories" && !detail && account.role === "farmer" && !startNew && <Link className="primary !mt-0 gap-2" href={url("advisories&create=1")}><Plus size={18} aria-hidden="true" />{t("পরামর্শ চাইুন", "Request advice")}</Link>}
       {catalogKind && !detail && !startNew && <Link className="primary !mt-0 gap-2" href={url(current + "&create=1")}><Plus size={18} aria-hidden="true" />{catalogAction}</Link>}
     </div>}
@@ -406,7 +407,6 @@ export default function Dashboard({ account, language, section, record, initialS
       {saved && <div>
         <p role="status">{t("পরিবর্তন সংরক্ষিত হয়েছে।", "Changes saved.")}</p>
         {current === "products" && account.role === "farmer" && <Link className="card-link inline-block" href={url("orders")}>{t("আমার অর্ডার দেখুন", "View my orders")}</Link>}
-        {current === "product-enquiries" && account.role === "farmer" && <Link className="card-link inline-block" href={url("products")}>{t("কৃষি উপকরণ দেখুন", "Browse farm supplies")}</Link>}
         {current === "listings" && account.role === "company" && <Link className="card-link inline-block" href={url("enquiries")}>{t("পাঠানো আগ্রহ দেখুন", "View sent enquiries")}</Link>}
       </div>}
       {published && <div className="workspace-empty">
