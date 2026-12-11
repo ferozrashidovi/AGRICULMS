@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { ChevronRight, Wheat } from "lucide-react";
 import { localNumber, usePublicResource, type Language, type Page } from "./farm-data";
 import { catalogLabel, crops, DemoBadge, placeLabel, units, upazilaLabel } from "./public-catalog";
@@ -20,9 +21,30 @@ export function cropLocation(crop: PublicCrop, language: Language) {
   return [upazilaLabel(crop.upazila, language, crop.is_demo), placeLabel(crop.district, language)].join(", ");
 }
 
+const photoCredits = {
+  "aman-paddy": ["Paddy_field_bd.jpg", "Plague", "4.0"],
+  onion: ["Red_onion_bulb.jpg", "Epolk", "4.0"],
+  garlic: ["Garlic_Bulbs.jpg", "JJ Harrison", "3.0"],
+} as const;
+
+export function CropPhoto({ crop, language, credits = false }: { crop: PublicCrop; language: Language; credits?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const key = crop.crop_key as keyof typeof photoCredits;
+  const sample = !crop.photo && crop.is_demo && Object.hasOwn(photoCredits, key) ? photoCredits[key] : undefined;
+  const source = crop.photo || (sample ? `/crop-${key}.webp` : null);
+  if (!source || failed) return <div className="catalog-placeholder" aria-hidden="true"><Wheat size={30} /></div>;
+  return <figure>
+    {/* eslint-disable-next-line @next/next/no-img-element -- The public static export serves optimized local assets and existing inline uploads. */}
+    <img className="catalog-photo" src={source} alt={cropName(crop, language)} loading="lazy" decoding="async" onError={() => setFailed(true)} />
+    {sample && <figcaption className="text-xs">{language === "bn" ? "প্রতিনিধিত্বমূলক ছবি" : "Representative photo"} · {sample[1]}
+      {credits && <> · <a href={`https://commons.wikimedia.org/wiki/File:${sample[0]}`}>{language === "bn" ? "উৎস" : "Source"}</a> · <a href={`https://creativecommons.org/licenses/by-sa/${sample[2]}/`}>CC BY-SA {sample[2]}</a> · {language === "bn" ? "আকার বদলে WebP করা হয়েছে" : "Resized and converted to WebP"}</>}</figcaption>}
+  </figure>;
+}
+
 export function CropCards({ items, language }: { items: PublicCrop[]; language: Language }) {
   return <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{items.map((crop) => <li key={crop.id} className="min-w-0">
     <Link className="service-tile h-full break-words" href={`/crops?listing=${crop.id}`}>
+      <CropPhoto crop={crop} language={language} />
       <div className="tile-top"><Wheat size={22} aria-hidden="true" /><ChevronRight size={18} aria-hidden="true" /></div>
       <h3>{cropName(crop, language)}</h3><p>{cropLocation(crop, language)}</p>
       {crop.display_name && <p>{crop.display_name}</p>}

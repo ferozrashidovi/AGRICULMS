@@ -59,6 +59,20 @@ class ImportPublicDemo extends Command
                 ]);
             }
             foreach ([
+                ['aman-paddy', 'Bogura', 'Shibganj', 140, 37, 'kg'],
+                ['onion', 'Rajshahi', 'Paba', 250, 58, 'kg'],
+                ['garlic', 'Narayanganj', 'Sonargaon', 60, 151, 'kg'],
+                ['aman-paddy', 'Rangpur', 'Mithapukur', 2, 35000, 'tonne'],
+                ['onion', 'Barishal', 'Babuganj', 150, 68, 'kg'],
+                ['garlic', 'Khulna', 'Dumuria', 80, 148, 'kg'],
+            ] as [$crop, $district, $upazila, $quantity, $price, $unit]) {
+                $created += $this->insert('crop_listings', $crop.'-'.strtolower($district), [
+                    'farmer_id' => $farmer, 'crop_key' => $crop, 'crop' => PublicCatalog::CROPS[$crop][0],
+                    'district' => $district, 'upazila' => $upazila, 'quantity' => $quantity, 'price' => $price,
+                    'unit' => $unit, 'available_on' => $date, 'status' => 'open',
+                ]);
+            }
+            foreach ([
                 ['maize-sheller', 'Maize sheller', 'ভুট্টা মাড়াই যন্ত্র', 42000, 2, 'bogura', 'Separates maize kernels from the cob.', 'ভুট্টার মোচা থেকে দানা আলাদা করার যন্ত্র।'],
                 ['irrigation-pump', 'Irrigation pump', 'সেচ পাম্প', 18500, 5, 'khulna', 'Moves water for field irrigation.', 'জমিতে সেচের পানি সরবরাহের জন্য ব্যবহৃত পাম্প।'],
                 ['paddy-reaper', 'Paddy reaper', 'ধান কাটার রিপার', 95000, 2, 'chattogram', 'Cuts paddy in the field at harvest.', 'ফসল তোলার সময় জমির ধান কাটার যন্ত্র।'],
@@ -77,6 +91,9 @@ class ImportPublicDemo extends Command
             foreach ([
                 ['fertilizer-compost', 'Bagged compost', 'প্যাকেটজাত কম্পোস্ট', 'fertilizer', 25, 30],
                 ['seeds-vegetable', 'Vegetable seed packet', 'সবজির বীজের প্যাকেট', 'seeds', 60, 20],
+                ['seed-mustard', 'Mustard seed packet', 'সরিষার বীজের প্যাকেট', 'seeds', 45, 18],
+                ['tool-spade', 'Garden spade', 'বাগানের কোদাল', 'tools', 380, 7],
+                ['tool-watering-can', 'Watering can', 'পানি দেওয়ার ঝাঁঝরি', 'tools', 260, 11],
             ] as [$key, $name, $nameBn, $category, $price, $stock]) {
                 $created += $this->insert('products', $key, [
                     'vendor_id' => $vendor, 'name' => $name, 'name_bn' => $nameBn, 'category' => $category,

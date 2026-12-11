@@ -50,9 +50,9 @@ try {
     await expect(page.getByRole("heading", { name: "Machinery Market" })).toBeVisible();
     await page.goto("/crops");
     await page.locator('a[href^="/crops?listing="]').first().click();
-    await page.getByRole("link", { name: "Send as a buying company" }).click();
-    await expect(page.getByRole("button", { name: /Buying Company.*Open in demo mode/ })).toBeVisible();
-    await page.getByRole("button", { name: /Buying Company.*Open in demo mode/ }).click();
+    await page.getByRole("link", { name: "Send as a crop buyer" }).click();
+    await expect(page.getByRole("button", { name: /Crop Buyer.*Open in demo mode/ })).toBeVisible();
+    await page.getByRole("button", { name: /Crop Buyer.*Open in demo mode/ }).click();
     await expect(page.getByRole("button", { name: "Send enquiry", exact: true })).toBeVisible();
     await page.getByLabel("Change demo role").click();
     await page.getByRole("button", { name: "Return to administration" }).click();
@@ -60,7 +60,7 @@ try {
     const other = await context.newPage();
     await other.goto("/account?section=center");
     await expect(other.getByRole("heading", { name: "Admin Center" })).toBeVisible();
-    for (const role of ["Farmer", "Agricultural Officer", "Vendor", "Buying Company"]) {
+    for (const role of ["Farmer", "Agricultural Officer", "Vendor", "Crop Buyer"]) {
       await page.getByRole("button", { name: role, exact: true }).click();
       await expect(page.getByText(`Demo mode · ${role}`, { exact: true })).toBeVisible();
       await expect(other.getByText(`Demo mode · ${role}`, { exact: true })).toBeVisible();

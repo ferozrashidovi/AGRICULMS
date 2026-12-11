@@ -11,6 +11,10 @@ import { catalogLabel, categories, crops, placeLabel, units } from "../public-ca
 import CatalogForm from "./catalog-form";
 import { RequirementWorkspace } from "../buying-requirements";
 import { DashboardActions } from "./dashboard-overview";
+import VoiceNote from "./voice-note";
+import ConsultationHours from "./consultation-hours";
+import ActivityReport from "./activity-report";
+import { advisoryAudioUrl } from "../workspace-api";
 
 type Language = "bn" | "en";
 type Translate = (bn: string, en: string) => string;
@@ -52,7 +56,7 @@ const labels: Record<string, [string, string]> = {
   "product-enquiries": ["পণ্য কেনার আগ্রহ", "Product enquiries"],
   users: ["ব্যবহারকারী", "Users"], activity: ["কার্যক্রম", "Activity"],
   farmer: ["কৃষক", "Farmer"], officer: ["কৃষি কর্মকর্তা", "Agricultural Officer"],
-  vendor: ["বিক্রেতা", "Vendor"], company: ["ক্রয়কারী প্রতিষ্ঠান", "Buying Company"], admin: ["প্রশাসক", "Administrator"],
+  vendor: ["বিক্রেতা", "Vendor"], company: ["ফসল ক্রেতা", "Crop Buyer"], admin: ["প্রশাসক", "Administrator"],
   active: ["সক্রিয়", "Active"], pending: ["অপেক্ষায়", "Pending"], rejected: ["প্রত্যাখ্যাত", "Rejected"],
   suspended: ["স্থগিত", "Suspended"], open: ["খোলা", "Open"], assigned: ["দায়িত্ব দেওয়া হয়েছে", "Assigned"],
   resolved: ["নিষ্পত্তি হয়েছে", "Resolved"], closed: ["বন্ধ", "Closed"], answered: ["উত্তর দেওয়া হয়েছে", "Answered"],
@@ -128,10 +132,11 @@ function localError(error: unknown, t: Translate) {
   return t("সার্ভার থেকে তথ্য পাওয়া যায়নি। আবার চেষ্টা করুন।", "Could not get a response from the server. Try again.");
 }
 
-function Form({ definitions, initial, submit, t, action }: {
+function Form({ definitions, initial, submit, t, action, voice = false }: {
   definitions: Field[]; initial?: Entry; submit: (data: Record<string, unknown>, submission: string) => Promise<void>;
-  t: Translate; action: string;
+  t: Translate; action: string; voice?: boolean;
 }) {
+  const [audio, setAudio] = useState<Blob | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const submitting = useRef(false);
@@ -144,11 +149,21 @@ function Form({ definitions, initial, submit, t, action }: {
     const values = Object.fromEntries(new FormData(form));
     const data = Object.fromEntries(definitions.map(([key, , , type]) => [key, type === "checkbox" ? values[key] === "on" : values[key]]));
     setBusy(true); setError(null);
-    const body = JSON.stringify(data);
-    if (lastSubmission.current?.body !== body) lastSubmission.current = { body, id: submissionId() };
     try {
+      if (audio) {
+        const encoded = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = reject;
+          reader.onload = () => resolve(String(reader.result).split(",")[1]);
+          reader.readAsDataURL(audio);
+        });
+        data.audio = encoded;
+      }
+      const body = JSON.stringify(data);
+      if (lastSubmission.current?.body !== body) lastSubmission.current = { body, id: submissionId() };
       await submit(data, lastSubmission.current.id);
       lastSubmission.current = null;
+      setAudio(null);
       if (!initial) form.reset();
     }
     catch (failure) { setError(failure); }
@@ -159,13 +174,14 @@ function Form({ definitions, initial, submit, t, action }: {
       const value = String(initial?.[key] ?? "");
       return <label className="grid gap-1" key={key}>
         <span>{t(bn, en)}</span>
-        {type === "textarea" ? <textarea className="account-input" name={key} defaultValue={value} required rows={3} />
+        {type === "textarea" ? <textarea className="account-input" name={key} defaultValue={value} required={!voice || !audio || key !== "description"} rows={3} />
           : type === "select" ? <select className="account-input" name={key} defaultValue={value || options?.[0]}>{options?.map((option) => <option key={option} value={option}>{label(option, t)}</option>)}</select>
           : type === "checkbox" ? <input className="justify-self-start" name={key} type="checkbox" defaultChecked={Boolean(initial?.[key] ?? key === "available")} />
-          : <input className="account-input min-w-0" name={key} type={type === "decimal" ? "number" : type ?? "text"} required defaultValue={value} min={type === "decimal" ? "0.01" : type === "number" ? "0" : undefined} step={type === "decimal" ? "0.01" : undefined} />}
+          : <input className="account-input min-w-0" name={key} type={type === "decimal" ? "number" : type ?? "text"} required={!voice || !audio || key !== "title"} defaultValue={value} min={type === "decimal" ? "0.01" : type === "number" ? "0" : undefined} step={type === "decimal" ? "0.01" : undefined} />}
         {error instanceof ApiError && error.fields[key]?.map((line) => <small className="text-red-800" key={line}>{line}</small>)}
       </label>;
     })}
+    {voice && <VoiceNote file={audio} onChange={setAudio} t={t} />}
     {error != null && <p role="alert" className="text-red-800">{localError(error, t)}</p>}
     <button className="primary !mt-0 justify-center" disabled={busy}>{busy ? t("অপেক্ষা করুন…", "Please wait…") : action}</button>
   </form>;
@@ -304,6 +320,7 @@ export default function Dashboard({ account, language, section, record, initialS
       {descriptors.map((key) => entry[key] == null || (key === "crop" && ["listings", "enquiries"].includes(current)) ? null : <p key={key}>{label(key, t)} · {["available_on", "observed_on"].includes(key) ? date(entry[key], language) : key === "price" ? "৳" + number(entry[key], t) : ["stock", "quantity"].includes(key) ? number(entry[key], t) : key === "category" ? catalogLabel(categories, String(entry[key]), language) : ["district", "area"].includes(key) ? placeLabel(String(entry[key]), language) : String(entry[key])}{["quantity", "price"].includes(key) && entry.unit ? " / " + catalogLabel(units, String(entry.unit), language) : ""}</p>)}
       {Boolean(entry.market) && <p>{String(entry.market)}</p>}
       {Boolean(entry.description) && <p>{String((language === "bn" ? entry.description_bn : null) ?? entry.description)}</p>}
+      {current === "advisories" && detail && Boolean(entry.has_audio) && <audio className="max-w-full" controls preload="none" crossOrigin="use-credentials" src={advisoryAudioUrl(entry.id)} aria-label={t("ভয়েস বার্তা শুনুন", "Listen to voice message")} />}
       {Boolean(entry.message) && <p>{String(entry.message)}</p>}
       {Boolean(entry.reply) && <p>{t("উত্তর", "Reply")} · {String(entry.reply)}</p>}
       {Boolean(entry.email) && <p>{String(entry.email)} · {label(String(entry.role), t)}</p>}
@@ -360,6 +377,7 @@ export default function Dashboard({ account, language, section, record, initialS
       {current === "advisories" && !detail && account.role === "farmer" && !startNew && <Link className="primary !mt-0 gap-2" href={url("advisories&create=1")}><Plus size={18} aria-hidden="true" />{t("পরামর্শ চাইুন", "Request advice")}</Link>}
       {catalogKind && !detail && !startNew && <Link className="primary !mt-0 gap-2" href={url(current + "&create=1")}><Plus size={18} aria-hidden="true" />{catalogAction}</Link>}
     </div>}
+      {current === "advisories" && !detail && <ConsultationHours officer={account.role === "officer" ? account.id : undefined} t={t} />}
       {detail && <Link href={url(current)} className="card-link">{t("তালিকায় ফিরুন", "Back to list")}</Link>}
       {saved && <div>
         <p role="status">{t("পরিবর্তন সংরক্ষিত হয়েছে।", "Changes saved.")}</p>
@@ -401,7 +419,7 @@ export default function Dashboard({ account, language, section, record, initialS
         </section>}
         {!catalogKind && !detail && (saveSection || (current === "advisories" && account.role === "farmer")) && <details open={selected || startNew ? true : undefined} className="rounded-xl bg-white p-4">
           <summary>{selected ? t("রেকর্ড সম্পাদনা", "Edit record") : t("নতুন রেকর্ড", "New record")}</summary>
-          <div className="my-3 max-w-xl"><Form key={selected?.id ?? "new"} definitions={formFields} t={t} initial={selected} action={t("সংরক্ষণ করুন", "Save")}
+          <div className="my-3 max-w-xl"><Form key={selected?.id ?? "new"} definitions={formFields} t={t} initial={selected} voice={current === "advisories"} action={t("সংরক্ষণ করুন", "Save")}
             submit={(values, submission) => mutate(
               (current === "prices" ? "/admin/prices" : apiPath) + (selected ? "/" + selected.id : ""),
               selected ? "PATCH" : "POST",
@@ -436,6 +454,8 @@ export default function Dashboard({ account, language, section, record, initialS
             <Link className="card-link" href={url("orders&status=delivered")}>{t("সব সরবরাহ হওয়া অর্ডার", "All delivered orders")}</Link>
           </article>}
           {account.role === "farmer" && <Link className="secondary justify-self-start" href={url("prices")}>{t("বাজারদর দেখুন", "View market prices")}</Link>}
+          {account.role === "company" && <Link className="secondary justify-self-start" href="/updates">{t("বাজারের সারাংশ", "Market overview")}</Link>}
+          {account.role === "admin" && <ActivityReport t={t} />}
         </> : detail && data ? renderEntry(data as Entry) : rows.length ? <div className="grid gap-3 sm:grid-cols-2">{rows.map(renderEntry)}</div> : <div className="workspace-empty">
           <Inbox size={26} aria-hidden="true" />
           <p>{filter ? t("এই ফিল্টারে কোনো রেকর্ড নেই।", "No records match this filter.") : current === "advisories" && account.role === "officer" ? t("এখন কোনো নতুন আবেদন নেই।", "There are no new requests right now.") : t("এখনো কোনো রেকর্ড নেই।", "There are no records yet.")}</p>

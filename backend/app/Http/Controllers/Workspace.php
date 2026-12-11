@@ -7,6 +7,7 @@ use App\Support\PublicCatalog;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -101,6 +102,39 @@ class Workspace extends Records
         };
 
         return compact('counts', 'recent', 'unread', 'sales', 'attention');
+    }
+
+    public function report(Request $request)
+    {
+        $this->allow($request, 'admin');
+        $input = $request->validate(['from' => 'required|date_format:Y-m-d', 'to' => 'required|date_format:Y-m-d|after_or_equal:from', 'demo' => 'required|boolean']);
+        $from = Carbon::parse($input['from'], 'Asia/Dhaka')->startOfDay();
+        $end = Carbon::parse($input['to'], 'Asia/Dhaka')->addDay()->startOfDay();
+        abort_if($from->diffInDays($end) > 366, 422);
+        $demo = $request->boolean('demo');
+        $bounds = [$from->copy()->utc(), $end->copy()->utc()];
+        $daily = function ($query, string $table) use ($bounds) {
+            return $query->where($table.'.created_at', '>=', $bounds[0])->where($table.'.created_at', '<', $bounds[1])
+                ->selectRaw("date(($table.created_at at time zone 'UTC') at time zone 'Asia/Dhaka') as day, count(*)::int as total")
+                ->groupByRaw('1')->pluck('total', 'day');
+        };
+        $advisory = $daily(DB::table('advisories')->where('is_demo', $demo), 'advisories');
+        $listings = $daily(DB::table('crop_listings')->where('is_demo', $demo), 'crop_listings');
+        $orders = DB::table('orders')->join('users as farmers', 'orders.farmer_id', '=', 'farmers.id')
+            ->join('products', 'orders.product_id', '=', 'products.id');
+        $demo ? $orders->where(fn ($query) => $query->where('farmers.is_demo', true)->orWhere('products.is_demo', true))
+            : $orders->where('farmers.is_demo', false)->where('products.is_demo', false);
+        $statuses = (clone $orders)->where('orders.created_at', '>=', $bounds[0])->where('orders.created_at', '<', $bounds[1])
+            ->selectRaw('orders.status, count(*)::int as total, sum(orders.quantity * orders.price)::text as value')
+            ->groupBy('orders.status')->orderBy('orders.status')->get();
+        $orders = $daily($orders, 'orders');
+        $rows = [];
+        for ($day = $from->copy(); $day < $end; $day->addDay()) {
+            $date = $day->toDateString();
+            $rows[] = ['date' => $date, 'advisories' => $advisory[$date] ?? 0, 'listings' => $listings[$date] ?? 0, 'orders' => $orders[$date] ?? 0];
+        }
+
+        return ['rows' => $rows, 'statuses' => $statuses];
     }
 
     public function system(Request $request)

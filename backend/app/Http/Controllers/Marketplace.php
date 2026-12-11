@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 
 class Marketplace extends Records
 {
+    private const MEDIA_KEY = "case when is_demo and demo_key in ('power-tiller', 'maize-sheller') then demo_key end as media_key";
     public function productEnquiries(Request $request)
     {
         $vendor = $this->allow($request, 'vendor');
@@ -26,15 +27,18 @@ class Marketplace extends Records
 
     public function publicProducts(Request $request)
     {
-        $filters = $request->validate(['q' => 'nullable|string|max:100', 'category' => 'nullable|string|max:80']);
+        $filters = $request->validate(['q' => 'nullable|string|max:100', 'category' => 'nullable|string|max:80', 'area' => 'nullable|string|max:80']);
         $query = PublicCatalog::publicSamples($this->publishedProducts())
-            ->select(['id', 'name', 'name_bn', 'category', 'unit', 'price', 'stock', 'area', 'is_demo']);
+            ->select(['id', 'name', 'name_bn', 'category', 'unit', 'price', 'stock', 'area', 'is_demo'])->selectRaw(self::MEDIA_KEY);
         if ($category = $filters['category'] ?? null) {
             $query->whereIn(DB::raw('lower(trim(category))'), PublicCatalog::normalized([$category, ...(PublicCatalog::CATEGORIES[$category] ?? [])]));
         }
         if ($search = $filters['q'] ?? null) {
             $query->where(fn (Builder $scope) => $scope->where('name', 'ilike', '%'.$search.'%')
                 ->orWhere('name_bn', 'ilike', '%'.$search.'%')->orWhere('category', 'ilike', '%'.$search.'%'));
+        }
+        if ($area = $filters['area'] ?? null) {
+            $query->whereIn(DB::raw('lower(trim(area))'), PublicCatalog::normalized(Workspace::districtNames($area)));
         }
 
         return $query->orderBy('is_demo')->latest('id')->paginate(12)->withQueryString();
@@ -50,7 +54,7 @@ class Marketplace extends Records
         $record = $query->select([
             'id', 'name', 'name_bn', 'category', 'unit', 'price', 'stock', 'area', 'is_demo', 'description',
             'description_bn', 'brand_model', 'condition', 'specifications', 'photo',
-        ])->find($product);
+        ])->selectRaw(self::MEDIA_KEY)->find($product);
 
         return response()->json($record ?? abort(404));
     }

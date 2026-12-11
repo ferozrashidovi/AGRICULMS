@@ -31,7 +31,7 @@ export function AccountLinks() {
     };
   }, []);
   if (account === undefined) return <Link href="/account">{language === "bn" ? "অ্যাকাউন্ট" : "Account"}</Link>;
-  if (account?.demo_mode) return <Link href="/account">{language === "bn" ? "ডেমো মোড" : "Demo mode"} · {{farmer: language === "bn" ? "কৃষক" : "Farmer", officer: language === "bn" ? "কৃষি কর্মকর্তা" : "Agricultural Officer", vendor: language === "bn" ? "বিক্রেতা" : "Vendor", company: language === "bn" ? "ক্রয়কারী প্রতিষ্ঠান" : "Buying Company", admin: language === "bn" ? "প্রশাসক" : "Administrator"}[account.role]}</Link>;
+  if (account?.demo_mode) return <Link href="/account">{language === "bn" ? "ডেমো মোড" : "Demo mode"} · {{farmer: language === "bn" ? "কৃষক" : "Farmer", officer: language === "bn" ? "কৃষি কর্মকর্তা" : "Agricultural Officer", vendor: language === "bn" ? "বিক্রেতা" : "Vendor", company: language === "bn" ? "ফসল ক্রেতা" : "Crop Buyer", admin: language === "bn" ? "প্রশাসক" : "Administrator"}[account.role]}</Link>;
   return account ? <Link href="/account">{language === "bn" ? "আমার ড্যাশবোর্ড" : "My dashboard"}</Link> : (
     <>
       <Link href="/account">{language === "bn" ? "লগইন" : "Sign in"}</Link>

@@ -190,7 +190,7 @@ foreach (json_decode(getenv('CATALOG_TEST_FIXTURES'), true) as $fixture) {
     stage = "enquiry and reply";
     const company = await open();
     await company.goto(custom);
-    await link(company, "Send as a buying company").click();
+    await link(company, "Send as a crop buyer").click();
     await fill(company, { email: email("company"), password });
     await button(company, "Sign in").click();
     await company.getByLabel("Requested quantity").fill("25");

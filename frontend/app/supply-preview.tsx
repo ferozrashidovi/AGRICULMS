@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Package, Tractor } from "lucide-react";
+import { ProductPicture } from "./product-picture";
 import { localNumber, usePublicResource, type Language, type Page } from "./farm-data";
 import { catalogLabel, DemoBadge, placeLabel, units } from "./public-catalog";
 
@@ -13,16 +13,13 @@ export function SupplyPreview({ language }: { language: Language }) {
   const seeds = usePublicResource<Page<Supply>>("/public/inputs?category=seeds");
   const tools = usePublicResource<Page<Supply>>("/public/inputs?category=tools");
   const t = (bn: string, en: string) => language === "bn" ? bn : en;
-  const items = [...(machinery.data?.data ?? []).slice(0, 5), ...(fertilizer.data?.data ?? []).slice(0, 1),
-    ...(seeds.data?.data ?? []).slice(0, 1), ...(tools.data?.data ?? []).slice(0, 1)];
-  return <>
-    <Link className="card-link" href="/inputs">{t("সার, বীজ ও সরঞ্জামসহ সব পণ্য", "All products including fertiliser, seeds and tools")}</Link>
-    <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+  const items = [...(machinery.data?.data ?? []).slice(0, 5), ...(fertilizer.data?.data ?? []).slice(0, 1)];
+  const adverts = [...(seeds.data?.data ?? []).slice(0, 2), ...(tools.data?.data ?? []).slice(0, 2)];
+  const cards = (items: Supply[]) => <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {items.map((item) => {
-        const Icon = item.category === "machinery" ? Tractor : Package;
         const unit = catalogLabel(units, item.unit, language);
         return <li key={item.id} className="service-tile break-words">
-          <Icon className="text-green-800" size={24} aria-hidden="true" />
+          <ProductPicture product={item} language={language} />
           <h3>{(language === "bn" && item.name_bn) || item.name}</h3>
           {item.is_demo && <DemoBadge language={language} listing />}
           <p>৳{localNumber(item.price, language)} / {unit}{item.area && " · " + placeLabel(item.area, language)}</p>
@@ -30,6 +27,16 @@ export function SupplyPreview({ language }: { language: Language }) {
           <Link className="card-link" href={`/inputs?product=${item.id}`}>{t("বিস্তারিত দেখুন", "View details")}</Link>
         </li>;
       })}
-    </ul>
+    </ul>;
+  return <>
+    <Link className="card-link" href="/inputs">{t("সার, বীজ ও সরঞ্জামসহ সব পণ্য", "All products including fertiliser, seeds and tools")}</Link>
+    {cards(items)}
+    <section className="mt-8" aria-labelledby="vendor-adverts-heading">
+      <div className="farm-section-heading">
+        <h2 id="vendor-adverts-heading">{t("বিক্রেতার বিজ্ঞাপন", "Vendor advertisements")}</h2>
+        <Link className="card-link" href="/inputs">{t("সব বিজ্ঞাপন দেখুন", "View all advertisements")}</Link>
+      </div>
+      {cards(adverts)}
+    </section>
   </>;
 }

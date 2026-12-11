@@ -1,6 +1,6 @@
 "use client";
 
-import { CloudSun, MessageCircle, ShoppingBasket, Sprout, Tractor, Wheat, ChevronRight } from "lucide-react";
+import { CloudSun, MessageCircle, ShieldCheck, ShoppingBasket, Sprout, Tractor, Wheat, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { AccountLinks } from "./account-links";
 import { RecentCrops } from "./crop-listings";
@@ -57,7 +57,7 @@ export default function Home() {
             <Link className="flex items-center gap-2" href="/crops"><Wheat size={18} aria-hidden="true" />{t("ফসলের বাজার", "Crop market")}</Link>
             <a className="flex items-center gap-2" href="#machinery"><Tractor size={18} aria-hidden="true" />{t("কৃষিযন্ত্র বাজার", "Machinery Market")}</a>
             <div className="flex flex-wrap gap-3 border-l border-current/20 pl-3">
-              <Link href="/account?section=center">{t("প্রশাসন কেন্দ্র", "Admin Center")}</Link><AccountLinks />
+              <AccountLinks />
             </div>
           </ResponsiveNav>
           <div className="language-label">
@@ -69,8 +69,12 @@ export default function Home() {
       </header>
       <main id="main" tabIndex={-1}>
         <section className="hero">
-          <div className="wrap py-6">
+          <div className="wrap hero-inner">
             <h1>{t("কৃষির তথ্য ও বাজার", "Farming information and markets")}</h1>
+            <div className="flex flex-wrap gap-3">
+              <a className="primary !mt-0" href="#services">{t("কৃষকের সেবা দেখুন", "Explore farmer services")}</a>
+              <Link className="secondary" href="/crops">{t("ফসল দেখুন", "Browse crops")}</Link>
+            </div>
           </div>
         </section>
         <section id="farm-information" className="wrap farm-section" aria-labelledby="farm-information-title">
@@ -113,7 +117,7 @@ export default function Home() {
       <footer className="site-footer">
         <div className="wrap footer-inner">
           <div><strong lang="en">AGRICULMS</strong><p>{t("ড্যাফোডিল ইন্টারন্যাশনাল ইউনিভার্সিটির চূড়ান্ত সেমিস্টারের প্রকল্প", "Final-semester project at Daffodil International University")}</p></div>
-          <a href="#top">{t("ওপরে যান", "Back to top")}</a>
+          <Link className="inline-flex items-center gap-2" href="/account?section=center"><ShieldCheck size={17} aria-hidden="true" />{t("অ্যাডমিন প্যানেল", "Admin panel")}</Link>
         </div>
       </footer>
     </div>

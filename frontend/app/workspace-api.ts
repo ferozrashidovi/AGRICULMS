@@ -2,6 +2,10 @@ const origin = process.env.NEXT_PUBLIC_STATIC_EXPORT === "1"
   ? ""
   : process.env.NEXT_PUBLIC_API_ORIGIN ?? "http://127.0.0.1:8000";
 
+export function advisoryAudioUrl(id: number) {
+  return origin + "/api/advisories/" + id + "/audio";
+}
+
 export type Role = "farmer" | "officer" | "vendor" | "company" | "admin";
 export type Account = { id: number; name: string; email: string; role: Role; status: string; locale: "bn" | "en"; owner_access?: boolean; demo_mode?: boolean; teacher_demo?: boolean };
 

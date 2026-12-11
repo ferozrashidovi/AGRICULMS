@@ -7,7 +7,7 @@ const baseURL = "http://127.0.0.1:3100";
 const password = randomUUID();
 const tag = randomUUID().slice(0, 7);
 const expect = playwrightExpect.configure({timeout: 15_000});
-const roles = { farmer:"কৃষক", officer:"কৃষি কর্মকর্তা", vendor:"বিক্রেতা", company:"ক্রয়কারী প্রতিষ্ঠান", admin:"প্রশাসক" };
+const roles = { farmer:"কৃষক", officer:"কৃষি কর্মকর্তা", vendor:"বিক্রেতা", company:"ফসল ক্রেতা", admin:"প্রশাসক" };
 const cardTargets = {
   farmer: ["advisories", "products", "orders", "listings", "buying-requirements", "enquiries"],
   officer: ["advisories&status=open", "advisories&status=assigned", "advisories&status=resolved"],

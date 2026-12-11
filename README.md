@@ -40,6 +40,8 @@ Laravel picks up Railway's public hostname on startup. To use a custom domain in
 
 ### Guest workflows and role membership
 
+Registered farmers can attach a voice note to an advisory case. The browser recorder stops at two minutes. Existing audio files up to 5 MB can also be uploaded. The attachment is stored in a separate PostgreSQL table, and playback uses the same access rules as the advisory case. Railway deployments use the existing persistent database. Apply the additive advisory audio migration before starting a new release.
+
 Guests can submit a question, publish a crop listing and send an enquiry without signing in. Save the private link after submitting a question, listing or crop enquiry. The part after `#` grants access to that record. The public listing has its own link and does not include the private link.
 
 Teachers can open `/account`, choose a role under **Try the demo** and switch roles without another login. Each demo browser session has its own sample records. In a real account, open **Profile → My roles**, confirm ownership of the email address and apply for a role. An administrator approves the application before the role can be selected. Set a working Laravel mail transport and sender on the production web service before offering verification to real users. The default log transport does not deliver verification emails.

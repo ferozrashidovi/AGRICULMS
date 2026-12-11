@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import { CropCards, cropLocation, cropName, type PublicCrop } from "../crop-listings";
+import { CropCards, CropPhoto, cropLocation, cropName, type PublicCrop } from "../crop-listings";
 import { areas, localDate, localNumber, localTotal, usePublicResource, type Language, type Page } from "../farm-data";
 import { LoadError } from "../farm-updates";
-import { CatalogHeader, CatalogPagination, CropOptions, DemoBadge, catalogLabel, cropListingLink, translatePair, units } from "../public-catalog";
+import { CatalogueNavigation, CatalogHeader, CatalogPagination, CropOptions, DemoBadge, catalogLabel, cropListingLink, translatePair, units } from "../public-catalog";
 import { useLanguage } from "../use-language";
 import { ApiError } from "../workspace-api";
 import { PublicRequirements } from "../buying-requirements";
@@ -68,8 +68,7 @@ function CropDetails({ id, language }: { id: string; language: Language }) {
       <h2>{cropName(data, language)}</h2>
       {data.is_demo && <DemoBadge language={language} />}
       {data.display_name && <p>{t("বিক্রেতা", "Seller")} · {data.display_name}</p>}
-      {/* eslint-disable-next-line @next/next/no-img-element -- The validated image is stored in PostgreSQL and served as an inline image. */}
-      {data.photo && <img className="catalog-photo" src={data.photo} alt={cropName(data, language)} />}
+      <CropPhoto crop={data} language={language} credits />
       {data.variety && <p>{t("জাত বা ধরন", "Variety")} · {data.variety}</p>}
       {data.description && <p className="whitespace-pre-wrap">{data.description}</p>}
       <p>{cropLocation(data, language)}</p>
@@ -78,7 +77,7 @@ function CropDetails({ id, language }: { id: string; language: Language }) {
       {data.total && <p>{t("মোট চাওয়া মূল্য", "Total asking price")} · ৳{localTotal(data.total, language)}</p>}
       <p>{t("প্রাপ্যতার তারিখ", "Available from")} · <time dateTime={data.available_on}>{localDate(data.available_on, language)}</time></p>
       <Link className="primary justify-self-start" href={`/guest?mode=crop-interest&listing=${data.id}`}>{t("ক্রয়ের আগ্রহ জানান", "Send purchase enquiry")}</Link>
-      <Link className="card-link" href={`/account?section=listings&record=${data.id}&intent=enquiry&source=public`}>{t("প্রতিষ্ঠানের অ্যাকাউন্ট দিয়ে আগ্রহ জানান", "Send as a buying company")}</Link>
+      <Link className="card-link" href={`/account?section=listings&record=${data.id}&intent=enquiry&source=public`}>{t("প্রতিষ্ঠানের অ্যাকাউন্ট দিয়ে আগ্রহ জানান", "Send as a crop buyer")}</Link>
     </article>}
   </>;
 }
@@ -91,6 +90,7 @@ function CropMarketPage() {
   const buying = params.get("view") === "buying";
   return <main className="wrap min-h-screen py-8" lang={language}>
     <CatalogHeader language={language} setLanguage={setLanguage} />
+    <div className="catalogue-layout"><CatalogueNavigation language={language} /><div className="min-w-0">
     <h1 className="!text-4xl">{t("ফসলের বাজার", "Crop market")}</h1>
     {record && /^\d{1,18}$/.test(record) ? <CropDetails key={record} id={record} language={language} /> : <>
       <nav className="quick-actions mb-4">
@@ -101,6 +101,7 @@ function CropMarketPage() {
       {buying ? <PublicRequirements language={language} /> : params.has("crop_group")
         ? <AskingPriceListings key={params.toString()} filters={params.toString()} language={language} /> : <CropList language={language} />}
     </>}
+    </div></div>
   </main>;
 }
 

@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { CloudSun, Package, Sprout, Tractor, Wheat } from "lucide-react";
+import { ResponsiveNav } from "./responsive-nav";
 import { useLanguage } from "./use-language";
 import { areaLabel, areas, type Area, type Language } from "./farm-data";
 
@@ -71,6 +73,21 @@ export function CatalogHeader({ language, setLanguage }: { language: Language; s
       <option value="bn">বাংলা</option><option value="en">English</option>
     </select>
   </div>;
+}
+
+export function CatalogueNavigation({ language }: { language: Language }) {
+  const links = [
+    ["/updates", "আবহাওয়া ও বাজারদর", "Weather & market prices", CloudSun],
+    ["/#services", "কৃষকের সেবা", "Farmer services", Sprout],
+    ["/crops", "ফসলের বাজার", "Crop market", Wheat],
+    ["/inputs", "কৃষি উপকরণ", "Farm inputs", Package],
+    ["/inputs?category=machinery", "কৃষিযন্ত্র বাজার", "Machinery market", Tractor],
+  ] as const;
+  return <aside className="catalogue-sidebar">
+    <ResponsiveNav label={language === "bn" ? "ক্যাটালগ মেনু" : "Catalogue navigation"} menu={language === "bn" ? "বাজারের মেনু" : "Market menu"} close={language === "bn" ? "মেনু বন্ধ করুন" : "Close menu"}>
+      {links.map(([href, bn, en, Icon]) => <Link key={href} className="flex items-center gap-2" href={href}><Icon size={17} className="shrink-0" aria-hidden="true" />{language === "bn" ? bn : en}</Link>)}
+    </ResponsiveNav>
+  </aside>;
 }
 
 export function CatalogPagination({ page, last, onChange, language }: {

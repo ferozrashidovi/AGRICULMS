@@ -117,8 +117,8 @@ try {
   console.log("Chrome teacher demo switches roles in one session and isolates other visitors");
 
   await page.getByLabel("Change demo role").click();
-  await page.getByRole("button", { name: "Buying Company", exact: true }).click();
-  await expect(page.getByText("Demo mode · Buying Company", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Crop Buyer", exact: true }).click();
+  await expect(page.getByText("Demo mode · Crop Buyer", { exact: true })).toBeVisible();
   await page.goto("/account?section=buying-requirements");
   await page.getByLabel("Crop", { exact: true }).fill("Aman paddy");
   await page.getByLabel("District", { exact: true }).fill("Narayanganj");
@@ -135,8 +135,8 @@ try {
   await page.getByRole("button", { name: "Respond with my listing" }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await page.getByLabel("Change demo role").click();
-  await page.getByRole("button", { name: "Buying Company", exact: true }).click();
-  await expect(page.getByText("Demo mode · Buying Company", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Crop Buyer", exact: true }).click();
+  await expect(page.getByText("Demo mode · Crop Buyer", { exact: true })).toBeVisible();
   await page.goto("/account?section=buying-requirements");
   await page.getByRole("button", { name: "Farmer responses" }).click();
   await expect(page.getByText("My crop is available.")).toBeVisible();

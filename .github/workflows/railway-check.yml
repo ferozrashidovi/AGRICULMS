@@ -49,7 +49,7 @@ jobs:
           done
           curl -fsS "$origin/api/prices?area=narayanganj&crop=onion&unit=kg&limit=1" | jq -e '.data[0] | .price == "72.00" and .is_demo'
           curl -sS --output /dev/null --write-out '%{http_code}' --header 'Accept: application/json' "$origin/api/weather?area=unsupported" | grep -qx 422
-          curl -fsS "$origin/api/public/crops?crop=aman-paddy" | jq -e '.data[0] | .quantity == "500.00" and .is_demo and (has("farmer_id") | not)'
+          curl -fsS "$origin/api/public/crops?crop=aman-paddy&district=Narayanganj" | jq -e '.data[0] | .quantity == "500.00" and .is_demo and (has("farmer_id") | not)'
           curl -fsS "$origin/api/public/inputs?category=machinery" | jq -e '.data | length == 5'
 
           cookie_headers="$RUNNER_TEMP/agriculms-cookies.txt"

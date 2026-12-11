@@ -62,8 +62,11 @@ Route::middleware(['auth:sanctum', OwnerDemo::class])->group(function () {
     Route::post('/buying-requirements/{requirement}/responses', [BuyingRequirements::class, 'respond'])->whereNumber('requirement');
     Route::get('/buying-requirements/{requirement}/responses', [BuyingRequirements::class, 'responses'])->whereNumber('requirement');
     Route::get('/advisories', [Advisories::class, 'index']);
+    Route::get('/consultation-hours', [Advisories::class, 'hours']);
+    Route::put('/consultation-hours', [Advisories::class, 'saveHours']);
     Route::post('/advisories', [Advisories::class, 'store'])->middleware(ReplayFormSubmission::class);
     Route::get('/advisories/{case}', [Advisories::class, 'show']);
+    Route::get('/advisories/{case}/audio', [Advisories::class, 'audio']);
     Route::post('/advisories/{case}/claim', [Advisories::class, 'claim']);
     Route::post('/advisories/{case}/replies', [Advisories::class, 'reply'])->middleware(ReplayFormSubmission::class);
     Route::get('/products', [Marketplace::class, 'products']);
@@ -89,6 +92,7 @@ Route::middleware(['auth:sanctum', OwnerDemo::class])->group(function () {
     Route::patch('/admin/users/{user}', [Workspace::class, 'userStatus']);
     Route::get('/admin/activity', [Workspace::class, 'history']);
     Route::get('/admin/system', [Workspace::class, 'system']);
+    Route::get('/admin/report', [Workspace::class, 'report']);
     Route::post('/admin/prices', [Workspace::class, 'price'])->middleware(ReplayFormSubmission::class);
     Route::patch('/admin/prices/{price}', [Workspace::class, 'price']);
 });

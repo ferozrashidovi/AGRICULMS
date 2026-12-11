@@ -13,7 +13,7 @@ import { useLanguage } from "../use-language";
 
 const roles: Record<Role, [string, string]> = {
   farmer: ["কৃষক", "Farmer"], officer: ["কৃষি কর্মকর্তা", "Agricultural Officer"],
-  vendor: ["বিক্রেতা", "Vendor"], company: ["ক্রয়কারী প্রতিষ্ঠান", "Buying Company"],
+  vendor: ["বিক্রেতা", "Vendor"], company: ["ফসল ক্রেতা", "Crop Buyer"],
   admin: ["প্রশাসক", "Administrator"],
 };
 
@@ -21,7 +21,7 @@ const dashboardTitles: Record<Role, [string, string]> = {
   farmer: ["আমার ড্যাশবোর্ড", "My dashboard"],
   officer: ["কৃষি কর্মকর্তার ড্যাশবোর্ড", "Agricultural Officer dashboard"],
   vendor: ["বিক্রেতার ড্যাশবোর্ড", "Vendor dashboard"],
-  company: ["ক্রয়কারী প্রতিষ্ঠানের ড্যাশবোর্ড", "Buying Company dashboard"],
+  company: ["ফসল ক্রেতাের ড্যাশবোর্ড", "Crop Buyer dashboard"],
   admin: ["প্রশাসকের ড্যাশবোর্ড", "Administrator dashboard"],
 };
 

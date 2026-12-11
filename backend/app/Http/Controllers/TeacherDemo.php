@@ -25,13 +25,22 @@ class TeacherDemo extends OwnerCenter
                 $farmer = $this->profile($host, 'farmer');
                 $this->create('advisories', ['farmer_id' => $farmer->id, 'crop' => 'আমন ধান', 'area' => 'নারায়ণগঞ্জ',
                     'title' => 'ডেমো · আমন ধানের পাতা হলুদ', 'description' => 'কিছু গাছের নিচের পাতা হলুদ হয়ে যাচ্ছে।', 'is_demo' => true]);
-                $this->create('crop_listings', ['farmer_id' => $farmer->id, 'crop' => 'Aman paddy', 'crop_key' => 'aman-paddy',
+                $crop = $this->create('crop_listings', ['farmer_id' => $farmer->id, 'crop' => 'Aman paddy', 'crop_key' => 'aman-paddy',
                     'district' => 'Narayanganj', 'upazila' => 'Sonargaon', 'quantity' => 120, 'unit' => 'kg', 'price' => 35,
                     'available_on' => now('Asia/Dhaka')->toDateString(), 'is_demo' => true]);
                 $vendor = $this->profile($host, 'vendor');
-                $this->create('products', ['vendor_id' => $vendor->id, 'name' => 'Irrigation pump', 'name_bn' => 'সেচ পাম্প',
+                $product = $this->create('products', ['vendor_id' => $vendor->id, 'name' => 'Irrigation pump', 'name_bn' => 'সেচ পাম্প',
                     'description' => 'Demo equipment', 'category' => 'machinery', 'unit' => 'unit', 'price' => 18000, 'stock' => 4,
                     'area' => 'narayanganj', 'is_demo' => true]);
+                $buyer = $this->profile($host, 'company');
+                $enquiry = $this->create('enquiries', ['listing_id' => $crop->id, 'company_id' => $buyer->id,
+                    'quantity' => 25, 'message' => 'ডেমো · ২৫ কেজি আমন ধান পাওয়া যাবে?', 'reply' => 'হ্যাঁ, এই সপ্তাহে পাওয়া যাবে।', 'status' => 'answered']);
+                $this->notice($buyer->id, 'enquiry', $enquiry->id);
+                $order = $this->create('orders', ['farmer_id' => $farmer->id, 'vendor_id' => $vendor->id, 'product_id' => $product->id,
+                    'product_name' => $product->name, 'quantity' => 1, 'price' => $product->price, 'unit' => $product->unit,
+                    'submission' => Str::uuid(), 'status' => 'accepted']);
+                $this->update('products', $product->id, ['stock' => 3]);
+                $this->notice($farmer->id, 'order', $order->id);
             }
 
             return [$host, $this->profile($host, $data['role'])];

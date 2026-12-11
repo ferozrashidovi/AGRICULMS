@@ -211,6 +211,28 @@ class WorkflowsTest extends TestCase
         $this->getJson('/api/public/crops')->assertJsonCount(0, 'data');
     }
 
+    public function test_voice_advisories_and_officer_hours(): void
+    {
+        $farmer = $this->account('farmer');
+        $officer = $this->account('officer');
+        $pcm = str_repeat("\0", 160);
+        $wav = 'RIFF'.pack('V', 36 + strlen($pcm)).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 8000, 16000, 2, 16).'data'.pack('V', strlen($pcm)).$pcm;
+        $case = ['crop' => 'Paddy', 'area' => 'Dhaka', 'title' => 'Voice note', 'audio' => base64_encode($wav)];
+        $this->actingAs($farmer);
+        $this->postJson('/api/advisories', array_replace($case, ['audio' => base64_encode('invalid')]))->assertUnprocessable();
+        $id = $this->postJson('/api/advisories', $case)->assertCreated()->assertJsonMissingPath('audio')->json('id');
+        $this->getJson("/api/advisories/$id")->assertJsonPath('has_audio', true);
+        $this->actingAs($this->account('farmer'))->get("/api/advisories/$id/audio")->assertForbidden();
+        $this->actingAs($officer)->get("/api/advisories/$id/audio")->assertOk()->assertContent($wav);
+        $this->putJson('/api/consultation-hours', ['periods' => [['day' => 0, 'start' => '12:00', 'end' => '09:00']]])->assertUnprocessable();
+        $this->putJson('/api/consultation-hours', ['periods' => [['day' => 0, 'start' => '09:00', 'end' => '12:00']]])->assertNoContent();
+        $this->actingAs($farmer)->getJson('/api/consultation-hours')->assertJsonPath('0.periods.0.start', '09:00');
+        $date = now('Asia/Dhaka')->toDateString();
+        $report = "/api/admin/report?from=$date&to=$date&demo=0";
+        $this->getJson($report)->assertForbidden();
+        $this->actingAs($this->account('admin'))->getJson($report)->assertOk()->assertJsonPath('rows.0.advisories', 1);
+    }
+
     public function test_replaying_an_advisory_form_returns_the_original_case(): void
     {
         $farmer = $this->account('farmer');
@@ -400,13 +422,13 @@ class WorkflowsTest extends TestCase
             'area' => 'narayanganj', 'product' => 'পেঁয়াজ', 'market' => 'Sonargaon', 'unit' => 'কেজি',
             'source' => 'Published test source', 'observed_on' => '2026-12-05', 'price' => '74.50', 'is_demo' => false,
         ])->assertCreated();
-        $this->artisan('agriculms:public-demo')->expectsOutput('Created 83 labeled public demo records.')->assertSuccessful();
+        $this->artisan('agriculms:public-demo')->expectsOutput('Created 92 labeled public demo records.')->assertSuccessful();
         DB::table('products')->where('demo_key', 'paddy-reaper')->update(['name_bn' => 'ধান কাটার যন্ত্র', 'stock' => 1]);
         $this->artisan('agriculms:public-demo')->expectsOutput('Created 0 labeled public demo records.')->assertSuccessful();
         $this->assertDatabaseHas('products', ['demo_key' => 'paddy-reaper', 'name_bn' => 'ধান কাটার রিপার', 'stock' => 1]);
         $this->assertDatabaseCount('market_prices', 71);
-        $this->assertDatabaseCount('crop_listings', 6);
-        $this->assertDatabaseCount('products', 7);
+        $this->assertDatabaseCount('crop_listings', 12);
+        $this->assertDatabaseCount('products', 10);
         $this->assertDatabaseCount('orders', 0);
         $this->assertDatabaseCount('enquiries', 0);
         $this->getJson('/api/prices?area=narayanganj&crop=onion&unit=kg&distinct=1')
