@@ -20,46 +20,56 @@ class OwnerCenter extends Records
         'products' => ['id', 'name', 'category', 'stock', 'available'],
         'orders' => ['id', 'product_name', 'quantity', 'status'],
         'enquiries' => ['id', 'listing_id', 'quantity', 'status'],
-        'market_prices' => ['id', 'product', 'market', 'price', 'observed_on'],
+        'market_prices' => ['id', 'product', 'market', 'price', 'observed_on', 'review_status'],
     ];
 
-    private function summaryQuery(string $table)
+    private function summaryQuery(string $table, User $owner, bool $demo)
     {
         $query = DB::table($table);
 
         return match ($table) {
-            'users' => $query->whereNull('demo_owner_id')->where('role', '<>', 'demo_host'),
-            'advisories' => $query->whereIn('status', ['open', 'assigned'])->where('is_demo', false),
-            'crop_listings' => $query->where('status', 'open')->where('is_demo', false),
-            'buying_requirements' => $query->whereIn('company_id', PublicCatalog::visibleOwners('company')),
-            'products' => $query->where('available', true)->where('is_demo', false),
-            default => $query,
+            'users' => Workspace::adminUsers($owner)->where('is_demo', $demo),
+            'advisories' => $query->whereIn('status', ['open', 'assigned'])->where('is_demo', $demo),
+            'crop_listings' => $query->where('status', 'open')->where('is_demo', $demo)
+                ->where(function ($scope) use ($owner, $demo) {
+                    $scope->whereIn('farmer_id', PublicCatalog::visibleOwners('farmer'));
+                    if ($demo) {
+                        $scope->orWhereIn('farmer_id', DB::table('users')->where('demo_owner_id', $owner->id)->select('id'));
+                    }
+                }),
+            'buying_requirements' => $query->whereIn('company_id', DB::table('users')->where('is_demo', $demo)->select('id')),
+            'products' => $query->where('available', true)->where('is_demo', $demo),
+            'orders' => Workspace::reportOrders($demo),
+            'enquiries' => $query->whereIn('listing_id', DB::table('crop_listings')->where('is_demo', $demo)->select('id')),
+            'market_prices' => Workspace::adminPriceQuery($owner)->where('is_demo', $demo),
         };
     }
 
     public function index(Request $request)
     {
-        $this->owner($request);
+        $owner = $this->owner($request);
         abort_if($request->attributes->has('workspace_owner'), 403);
         $resource = $request->validate([
             'resource' => 'nullable|in:'.implode(',', array_keys(self::TABLES)),
             'status' => 'nullable|in:pending,active,suspended,rejected',
+            'demo' => 'sometimes|boolean',
         ]);
+        $demo = $request->boolean('demo');
         $counts = [];
         foreach (array_keys(self::TABLES) as $table) {
-            $counts[$table] = $this->summaryQuery($table)->count();
+            $counts[$table] = $this->summaryQuery($table, $owner, $demo)->count();
         }
         $table = $resource['resource'] ?? 'users';
-        $query = $this->summaryQuery($table);
+        $query = $this->summaryQuery($table, $owner, $demo);
         if ($table === 'users' && ! empty($resource['status'])) {
             $query->where('status', $resource['status']);
         }
 
         return [
             'counts' => $counts,
-            'pending' => DB::table('users')->where('status', 'pending')->count(),
-            'records' => $query->select(self::TABLES[$table])->latest('id')->paginate(15),
-            'activity' => DB::table('activity')->whereNotNull('owner_id')->latest('id')->limit(15)->get(),
+            'pending' => Workspace::adminUsers($owner)->where('is_demo', $demo)->where('status', 'pending')->count(),
+            'records' => $query->select(array_map(fn ($field) => $table.'.'.$field, self::TABLES[$table]))->latest($table.'.id')->paginate(15),
+            'activity' => DB::table('activity')->where('owner_id', $owner->id)->latest('id')->limit(15)->get(),
         ];
     }
 
@@ -67,7 +77,8 @@ class OwnerCenter extends Records
     {
         $owner = $this->owner($request);
         abort_unless($request->hasSession(), 403);
-        $input = $request->validate(['role' => 'required|in:admin,farmer,officer,vendor,company', 'listing_id' => 'sometimes|integer|min:1']);
+        $input = $request->validate(['role' => 'required|in:admin,farmer,officer,vendor,company', 'listing_id' => 'sometimes|integer|min:1',
+            'approved_demo_id' => 'sometimes|integer|min:1']);
         $role = $input['role'];
         $demoListing = null;
         if ($role === 'admin') {
@@ -75,6 +86,10 @@ class OwnerCenter extends Records
         } else {
             [$profile, $demoListing] = DB::transaction(function () use ($owner, $role, $input) {
                 User::query()->lockForUpdate()->findOrFail($owner->id);
+                if (isset($input['approved_demo_id'])) {
+                    return [User::query()->where('approval_demo_owner_id', $owner->id)->where('is_demo', true)
+                        ->where('role', $role)->where('status', 'active')->findOrFail($input['approved_demo_id']), null];
+                }
                 $listing = $role === 'company' && isset($input['listing_id'])
                     ? $this->scenarioListing($owner, $input['listing_id']) : null;
                 if (in_array($role, ['farmer', 'vendor'], true)) {
@@ -92,6 +107,88 @@ class OwnerCenter extends Records
         ]);
 
         return $demoListing ? response()->json(['listing_id' => $demoListing]) : response()->noContent();
+    }
+
+    public function prepareDemo(Request $request)
+    {
+        $owner = $this->owner($request);
+        abort_if($request->attributes->has('workspace_owner'), 403);
+        $this->seedAdminDemo($owner);
+
+        return response()->noContent();
+    }
+
+    public function seedAdminDemo(User $owner): void
+    {
+        DB::transaction(function () use ($owner) {
+            User::query()->lockForUpdate()->findOrFail($owner->id);
+            foreach ([
+                ['farmer', 'ডেমো কৃষক রহিম'], ['vendor', 'ডেমো সবুজ কৃষি সরবরাহ'],
+                ['officer', 'ডেমো কর্মকর্তা নীলা'], ['farmer', 'ডেমো কৃষক সালমা'],
+                ['vendor', 'ডেমো গ্রামীণ কৃষি যন্ত্র'], ['company', 'ডেমো ফসল ক্রেতা'],
+            ] as $index => [$role, $name]) {
+                $email = "approval-{$owner->id}-{$index}@demo.agriculms.invalid";
+                if (User::query()->where('email', $email)->exists()) {
+                    continue;
+                }
+                $user = new User;
+                $user->forceFill(['email' => $email, 'name' => $name, 'role' => $role, 'is_demo' => true,
+                    'status' => 'pending', 'locale' => 'bn', 'password' => Str::random(64),
+                    'approval_demo_owner_id' => $owner->id])->save();
+                $this->notice($owner->id, 'account-review', $user->id);
+            }
+            foreach ([
+                ['Potato', 'bogura', 'Mahasthan, Bogura', 32],
+                ['Garlic', 'narayanganj', 'Nitaiganj, Narayanganj', 154],
+                ['Onion', 'rajshahi', 'Shaheb Bazar, Rajshahi', 63],
+                ['Potato', 'rangpur', 'City Bazar, Rangpur', 29],
+            ] as $index => [$product, $area, $market, $price]) {
+                $key = "admin-review-{$owner->id}-{$index}";
+                if (DB::table('market_prices')->where('demo_key', $key)->exists()) {
+                    continue;
+                }
+                $record = $this->create('market_prices', compact('product', 'area', 'market', 'price') + [
+                    'unit' => 'kg', 'source' => 'AGRICULMS demo submission', 'observed_on' => now('Asia/Dhaka')->toDateString(),
+                    'is_demo' => true, 'demo_key' => $key, 'review_status' => 'pending', 'review_demo_owner_id' => $owner->id,
+                ]);
+                $this->notice($owner->id, 'price-review', $record->id);
+            }
+            $farmer = $this->profile($owner, 'farmer');
+            $vendor = $this->profile($owner, 'vendor');
+            $this->seedProductEnquiries($owner);
+            $product = DB::table('products')->where('vendor_id', $vendor->id)->where('is_demo', true)->where('name', 'Irrigation pump')->first();
+            foreach (['placed', 'accepted', 'processing', 'delivered', 'delivered', 'cancelled'] as $index => $status) {
+                $submission = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(substr(hash('sha256', "admin-demo-{$owner->id}-{$index}"), 0, 32), 4));
+                if (! DB::table('orders')->where('farmer_id', $farmer->id)->where('submission', $submission)->exists()) {
+                    $this->create('orders', ['farmer_id' => $farmer->id, 'vendor_id' => $vendor->id, 'product_id' => $product->id,
+                        'product_name' => $product->name, 'quantity' => 1, 'price' => $product->price, 'unit' => $product->unit,
+                        'submission' => $submission, 'status' => $status]);
+                }
+            }
+            foreach ([
+                ['আমন ধান', 'নারায়ণগঞ্জ', 'আমন ধানের পাতা হলুদ হচ্ছে'],
+                ['আলু', 'বগুড়া', 'আলু গাছের পাতায় বাদামি দাগ'],
+                ['পেঁয়াজ', 'রাজশাহী', 'পেঁয়াজের পাতার আগা শুকিয়ে যাচ্ছে'],
+            ] as [$crop, $area, $title]) {
+                if (! DB::table('advisories')->where('farmer_id', $farmer->id)->where('title', $title)->exists()) {
+                    $this->create('advisories', compact('crop', 'area', 'title') + ['farmer_id' => $farmer->id,
+                        'description' => 'ডেমো পরামর্শের আবেদন।', 'is_demo' => true]);
+                }
+            }
+            foreach ([
+                ['potato', 'Potato', 'Bogura', 'Shibganj', 220, 30],
+                ['garlic', 'Garlic', 'Narayanganj', 'Sonargaon', 90, 146],
+                ['onion', 'Onion', 'Rajshahi', 'Paba', 175, 61],
+            ] as $index => [$cropKey, $crop, $district, $upazila, $quantity, $price]) {
+                $key = "admin-crop-{$owner->id}-{$index}";
+                if (! DB::table('crop_listings')->where('demo_key', $key)->exists()) {
+                    $this->create('crop_listings', compact('crop', 'district', 'upazila', 'quantity', 'price') + [
+                        'crop_key' => $cropKey, 'farmer_id' => $farmer->id, 'is_demo' => true, 'demo_key' => $key,
+                        'unit' => 'kg', 'available_on' => now('Asia/Dhaka')->toDateString(),
+                    ]);
+                }
+            }
+        });
     }
 
     protected function seedProductEnquiries(User $host): void

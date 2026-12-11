@@ -48,6 +48,7 @@ Route::withoutMiddleware(EnsureFrontendRequestsAreStateful::class)->group(functi
 
 Route::middleware(['auth:sanctum', OwnerDemo::class])->group(function () {
     Route::get('/owner', [OwnerCenter::class, 'index']);
+    Route::post('/owner/prepare-demo', [OwnerCenter::class, 'prepareDemo'])->block();
     Route::post('/owner/role', [OwnerCenter::class, 'switch'])->block();
     Route::get('/me', [Accounts::class, 'me']);
     Route::get('/memberships', [Memberships::class, 'index']);
@@ -91,10 +92,14 @@ Route::middleware(['auth:sanctum', OwnerDemo::class])->group(function () {
     Route::get('/notices', [Workspace::class, 'notices']);
     Route::patch('/notices/{notice}', [Workspace::class, 'read']);
     Route::get('/admin/users', [Workspace::class, 'users']);
+    Route::get('/admin/users/{user}', [Workspace::class, 'showAdminUser']);
     Route::patch('/admin/users/{user}', [Workspace::class, 'userStatus']);
     Route::get('/admin/activity', [Workspace::class, 'history']);
     Route::get('/admin/system', [Workspace::class, 'system']);
     Route::get('/admin/report', [Workspace::class, 'report']);
+    Route::get('/admin/prices', [Workspace::class, 'adminPrices']);
+    Route::get('/admin/prices/{price}', [Workspace::class, 'adminPrices']);
+    Route::patch('/admin/prices/{price}/review', [Workspace::class, 'reviewPrice']);
     Route::post('/admin/prices', [Workspace::class, 'price'])->middleware(ReplayFormSubmission::class);
     Route::patch('/admin/prices/{price}', [Workspace::class, 'price']);
 });

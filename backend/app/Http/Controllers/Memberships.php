@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
-class Memberships extends Controller
+class Memberships extends Records
 {
     private const ROLES = 'farmer,officer,vendor,company';
 
@@ -69,6 +69,7 @@ class Memberships extends Controller
             $member = new User;
             $member->forceFill(['member_user_id' => $user->id, 'name' => $user->name, 'email' => Str::uuid().'@members.agriculms.invalid',
                 'password' => Str::random(64), 'role' => $role, 'locale' => $user->locale, 'status' => 'pending'])->save();
+            $this->notifyAccountReview($member->id);
 
             return $member;
         });

@@ -68,6 +68,8 @@ const labels: Record<string, [string, string]> = {
   system: ["সিস্টেমের অবস্থা", "System status"], low: ["কম মজুত", "Low stock"],
   advisory: ["পরামর্শের উত্তর", "Advisory reply"], order: ["অর্ডারের অগ্রগতি", "Order update"], enquiry: ["ফসলের ক্রয়ের আগ্রহ", "Crop enquiry"],
   "product-enquiry": ["পণ্য কেনার নতুন অনুরোধ", "New buying request"],
+  "account-review": ["অ্যাকাউন্ট অনুমোদনের আবেদন", "Account approval request"],
+  "price-review": ["বাজারদর যাচাইয়ের আবেদন", "Market price review request"],
   quantity: ["পরিমাণ", "Quantity"], price: ["এককের দাম", "Unit price"], stock: ["মজুত", "Stock"],
   category: ["ধরন", "Category"], district: ["জেলা", "District"], upazila: ["উপজেলা", "Upazila"],
   available_on: ["প্রাপ্যতার তারিখ", "Available from"], observed_on: ["তথ্যের তারিখ", "Observed on"],
@@ -245,9 +247,10 @@ export default function Dashboard({ account, language, section, record, initialS
   const [dismissedEdit, setDismissedEdit] = useState(false);
   const [saved, setSaved] = useState(false);
   const [published, setPublished] = useState<Entry>();
-  const recordSections = ["advisories", "orders", "enquiries", "listings", "products", "product-enquiries"];
+  const recordSections = ["advisories", "orders", "enquiries", "listings", "products", "product-enquiries",
+    ...(account.role === "admin" ? ["prices", "users"] : [])];
   const detail = Boolean(record && recordSections.includes(current));
-  const apiPath = current === "users" || current === "activity" ? "/admin/" + current : "/" + current;
+  const apiPath = ["users", "activity"].includes(current) || (current === "prices" && account.role === "admin") ? "/admin/" + current : "/" + current;
 
   useEffect(() => {
     if (["profile", "weather", "system", "buying-requirements"].includes(current)) return;
@@ -309,20 +312,25 @@ export default function Dashboard({ account, language, section, record, initialS
     : current === "orders" ? [searchField, statusField(["placed", "accepted", "processing", "delivered", "cancelled"])]
     : current === "notices" ? [statusField(["unread"])] : current === "enquiries" ? [statusField(["pending", "answered"])] : [];
   function renderEntry(entry: Entry) {
-    const status = String(entry.status ?? "");
+    const status = String(entry.status ?? entry.review_status ?? "");
     const name = String(entry.title ?? (language === "bn" ? entry.name_bn : null) ?? entry.name ?? entry.product_name
       ?? (entry.crop ? catalogLabel(crops, String(entry.crop_key ?? entry.crop), language) : null) ?? entry.product
       ?? (current === "notices" ? label(String(entry.kind), t) : entry.action ? label(String(entry.action), t) : "#" + entry.id));
     const descriptors = ["crop", "area", "category", "district", "upazila", "quantity", "price", "stock", "available_on", "observed_on", "source"];
     const transition = account.role === "farmer" ? (status === "placed" ? ["cancelled"] : []) : ({ placed: ["accepted", "cancelled"], accepted: ["processing", "cancelled"], processing: ["delivered", "cancelled"] } as Record<string, string[]>)[status] ?? [];
     const adminActions = ({ pending: ["active", "rejected"], active: ["suspended"], suspended: ["active"], rejected: ["active"] } as Record<string, string[]>)[status] ?? [];
-    const noticeSection = ({ advisory: "advisories", order: "orders", enquiry: "enquiries", "product-enquiry": "product-enquiries" } as Record<string, string>)[String(entry.kind)];
+    const noticeSection = ({ advisory: "advisories", order: "orders", enquiry: "enquiries", "product-enquiry": "product-enquiries",
+      "account-review": "users", "price-review": "prices" } as Record<string, string>)[String(entry.kind)];
+    const priceCrop = current === "prices" ? String(entry.product ?? "").trim().toLowerCase() : "";
+    const pricePhoto = ({ potato: "0%", "আলু": "0%", garlic: "50%", "রসুন": "50%", onion: "100%", "পেঁয়াজ": "100%" } as Record<string, string>)[priceCrop];
     return <article key={entry.id} className="dashboard-record min-w-0 break-words">
       {current === "listings" && <CropPhoto crop={{crop:String(entry.crop ?? ""), crop_key:typeof entry.crop_key === "string" ? entry.crop_key : null,
         photo:typeof entry.photo === "string" ? entry.photo : undefined}} language={language} credits={detail} />}
       {current === "products" && <ProductPicture product={{name, name_bn:typeof entry.name_bn === "string" ? entry.name_bn : undefined,
         category:String(entry.category ?? ""), is_demo:Boolean(entry.is_demo), photo:typeof entry.photo === "string" ? entry.photo : undefined,
         media_key:typeof entry.media_key === "string" ? entry.media_key : typeof entry.demo_key === "string" ? entry.demo_key : undefined}} language={language} details={detail} />}
+      {current === "prices" && account.role === "admin" && (pricePhoto ? <div className="admin-price-photo" aria-hidden="true"
+        style={{backgroundPosition: pricePhoto + " center"}} /> : <CropPhoto crop={{crop:String(entry.product ?? ""), crop_key:typeof entry.crop_key === "string" ? entry.crop_key : null}} language={language} />)}
       <h3>{name}</h3>
       {current === "product-enquiries" && <p>
         {account.role === "farmer" ? t("ভেন্ডর", "Vendor") : t("প্রেরক", "From")} · {String(
@@ -369,6 +377,15 @@ export default function Dashboard({ account, language, section, record, initialS
       {current === "users" && entry.role !== "admin" && <div className="flex flex-wrap gap-2">{adminActions.map((next) => <Action key={next} t={t} destructive={next !== "active"}
         confirmation={String(entry.name) + " (" + String(entry.email) + ") · " + (next === "active" ? t("অ্যাকাউন্ট চালু হবে।", "The account will become active.") : next === "rejected" ? t("আবেদন প্রত্যাখ্যাত হবে।", "The application will be rejected.") : t("অ্যাকাউন্ট ও চলতি সেশন বন্ধ হবে।", "The account and its current sessions will be disabled."))}
         run={() => mutate(`/admin/users/${entry.id}`, "PATCH", { status: next })}>{next === "active" ? t(status === "pending" ? "অনুমোদন দিন" : "সক্রিয় করুন", status === "pending" ? "Approve" : "Reactivate") : next === "rejected" ? t("প্রত্যাখ্যান করুন", "Reject") : t("স্থগিত করুন", "Suspend")}</Action>)}</div>}
+      {current === "users" && account.owner_access && status === "active" && Boolean(entry.approval_demo_owner_id) &&
+        <Action t={t} run={async () => {
+          await api("/owner/role", "POST", {role:entry.role, approved_demo_id:entry.id});
+          window.location.assign(url("overview"));
+        }}>{t("অনুমোদিত ডেমো ড্যাশবোর্ড খুলুন", "Open approved demo dashboard")}</Action>}
+      {current === "prices" && account.role === "admin" && status === "pending" && <div className="flex flex-wrap gap-2">
+        <Action t={t} run={() => mutate(`/admin/prices/${entry.id}/review`, "PATCH", {status:"published"})}>{t("অনুমোদন ও প্রকাশ", "Approve and publish")}</Action>
+        <Action t={t} destructive run={() => mutate(`/admin/prices/${entry.id}/review`, "PATCH", {status:"rejected"})}>{t("প্রত্যাখ্যান করুন", "Reject")}</Action>
+      </div>}
       {current === "notices" && noticeSection && <>
         <p>{entry.read_at ? t("পড়া হয়েছে", "Read") : t("অপঠিত", "Unread")}</p>
         <Link className="card-link inline-block" href={url(noticeSection, Number(entry.record_id))} onNavigate={(event) => {
@@ -403,6 +420,12 @@ export default function Dashboard({ account, language, section, record, initialS
       {catalogKind && !detail && !startNew && <Link className="primary !mt-0 gap-2" href={url(current + "&create=1")}><Plus size={18} aria-hidden="true" />{catalogAction}</Link>}
     </div>}
       {current === "advisories" && !detail && <ConsultationHours officer={account.role === "officer" ? account.id : undefined} t={t} />}
+      {current === "prices" && account.role === "admin" && !detail && <div className="metric-grid">
+        {(["pending", "published", "rejected"] as const).map((key) => <Metric key={key} Icon={key === "pending" ? Clock3 : key === "published" ? CircleCheck : Tags}
+          title={label(key, t)} value={number((data as (Page & {counts?: Record<string, number>}) | null)?.counts?.[key] ?? 0, t)}
+          active={initialStatus === key} href={url("prices&status=" + key)} />)}
+        {initialStatus && <Link className="secondary self-start" href={url("prices")}>{t("সব বাজারদর", "All market prices")}</Link>}
+      </div>}
       {detail && <Link href={url(current)} className="card-link">{t("তালিকায় ফিরুন", "Back to list")}</Link>}
       {saved && <div>
         <p role="status">{t("পরিবর্তন সংরক্ষিত হয়েছে।", "Changes saved.")}</p>
@@ -542,12 +565,14 @@ function SystemStatus({ language, onExpired }: { language: Language; onExpired: 
     return () => { active = false; };
   }, [revision, onExpired]);
   const unknown = t("যাচাই করা যায়নি", "Unverified");
-  return <article className="grid gap-2">
+  return <article className="dashboard-card grid gap-3">
     {loading && <p role="status">{t("পরীক্ষা চলছে…", "Checking…")}</p>}
     {failed && <p role="alert" className="!text-red-800">{t("সংযোগ পাওয়া যাচ্ছে না", "Connection unavailable")}</p>}
-    <p>{t("API-এর সর্বশেষ সফল সাড়া", "Last successful API response")} · {last ? date(last, language) : unknown}</p>
-    <p>PostgreSQL · {loading || failed || check?.postgres == null ? unknown : check.postgres ? t("সংযোগ পরীক্ষা সফল", "Connection check passed") : t("সংযোগ পরীক্ষা ব্যর্থ", "Connection check failed")}</p>
-    <p>{t("শেষ সফল আবহাওয়া সংগ্রহ", "Last successful weather retrieval")} · {check?.weather_at ? date(check.weather_at, language) + " (Asia/Dhaka)" : unknown}</p>
+    <div className="metric-grid">
+      <Metric Icon={Activity} title={t("API-এর সর্বশেষ সফল সাড়া", "Last successful API response")} value={last ? date(last, language) : unknown} />
+      <Metric Icon={CircleCheck} title="PostgreSQL" value={loading || failed || check?.postgres == null ? unknown : check.postgres ? t("সংযোগ পরীক্ষা সফল", "Connection check passed") : t("সংযোগ পরীক্ষা ব্যর্থ", "Connection check failed")} />
+      <Metric Icon={CloudSun} title={t("শেষ সফল আবহাওয়া সংগ্রহ", "Last successful weather retrieval")} value={check?.weather_at ? date(check.weather_at, language) + " (Asia/Dhaka)" : unknown} />
+    </div>
     <div><button className="secondary" disabled={loading} onClick={() => { setFailed(false); setLoading(true); retry((value) => value + 1); }}>{t("আবার যাচাই করুন", "Check again")}</button></div>
   </article>;
 }

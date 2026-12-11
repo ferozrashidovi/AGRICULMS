@@ -13,6 +13,8 @@ export default function ActivityReport({ t }: { t: (bn: string, en: string) => s
   const [demo, setDemo] = useState(false);
   const columns = [t("তারিখ", "Date"), t("পরামর্শ", "Advisories"), t("নতুন ফসল তালিকা", "New crop listings"), t("অর্ডার", "Orders")];
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Dhaka" }).format(new Date());
+  const orderCount = report?.statuses.reduce((sum, row) => sum + row.total, 0) ?? 0;
+  const orderShare = (count: number) => orderCount ? (100 * count / orderCount).toFixed(1) : "0.0";
   async function load(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
@@ -28,7 +30,7 @@ export default function ActivityReport({ t }: { t: (bn: string, en: string) => s
   function download() {
     if (!report) return;
     const rows = [["Asia/Dhaka", demo ? "Demo" : "Live"], columns, ...report.rows.map((row) => [row.date,row.advisories,row.listings,row.orders]),
-      [], ["Status","Order count","Order value (BDT)"], ...report.statuses.map((row) => [row.status,row.total,row.value])];
+      [], ["Status","Order count","Order share (%)","Order value (BDT)"], ...report.statuses.map((row) => [row.status,row.total,orderShare(row.total),row.value])];
     const url = URL.createObjectURL(new Blob(["\uFEFF" + rows.map((row) => row.join(",")).join("\r\n")], { type:"text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
@@ -48,7 +50,17 @@ export default function ActivityReport({ t }: { t: (bn: string, en: string) => s
     {report && <>
       <p>{demo ? t("ডেমো কার্যক্রম", "Demo activity") : t("বাস্তব কার্যক্রম", "Live activity")} · Asia/Dhaka</p>
       <button className="secondary justify-self-start" onClick={download}>{t("CSV ডাউনলোড করুন", "Download CSV")}</button>
-      <ul className="grid gap-2 sm:grid-cols-2">{report.statuses.map((item) => <li key={item.status}>{item.status} · {item.total} · {t("অর্ডারের মূল্য", "Order value")} ৳{item.value}</li>)}</ul>
+      <div className="metric-grid">{columns.slice(1).map((name,index)=><div className="metric-tile" key={name}>
+        <span>{name}</span><strong>{report.rows.reduce((sum,row) => sum + [row.advisories,row.listings,row.orders][index],0).toLocaleString(t("bn-BD","en"))}</strong>
+      </div>)}</div>
+      <ul className="grid gap-2 sm:grid-cols-2">{report.statuses.map((item) => <li className="dashboard-record" key={item.status}>
+        <strong className="capitalize">{({
+          placed:t("জমা হয়েছে","Placed"), accepted:t("গৃহীত","Accepted"), processing:t("প্রস্তুত হচ্ছে","Processing"),
+          delivered:t("সরবরাহ হয়েছে","Delivered"), cancelled:t("বাতিল","Cancelled"),
+        } as Record<string,string>)[item.status] ?? item.status}</strong>
+        <p>{item.total} · {orderShare(item.total)}% · ৳{item.value}</p>
+        <progress className="w-full accent-green-700" aria-label={t("এই অবস্থায় থাকা অর্ডারের হার","Share of orders in this status")} max={100} value={Number(orderShare(item.total))} />
+      </li>)}</ul>
       {!report.rows.some((row) => row.advisories || row.listings || row.orders) && <p>{t("এই সময়সীমায় কোনো কার্যক্রম নেই।", "No activity in this period.")}</p>}
       {report.rows.some((row) => row.advisories || row.listings || row.orders) && <div className="grid gap-2" aria-hidden="true">
         <h3>{t("শেষ ১৪ দিনের কার্যক্রম", "Last 14 days in range")}</h3>

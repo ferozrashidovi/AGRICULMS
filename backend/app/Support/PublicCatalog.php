@@ -39,7 +39,13 @@ class PublicCatalog
 
         return DB::table('users')->where('role', $role)->where('status', 'active')
             ->where(fn (Builder $account) => $account->whereNull('member_user_id')->orWhereIn('member_user_id', DB::table('users')->where('status', 'active')->select('id')))
-            ->where('demo_owner_id', $owner?->id)->select('id');
+            ->where(function (Builder $query) use ($owner) {
+                if ($owner) {
+                    $query->where('demo_owner_id', $owner->id)->orWhere('approval_demo_owner_id', $owner->id);
+                } else {
+                    $query->whereNull('demo_owner_id')->whereNull('approval_demo_owner_id');
+                }
+            })->select('id');
     }
 
     public static function publicSamples(Builder $query): Builder

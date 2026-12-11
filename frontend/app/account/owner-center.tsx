@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { Activity, Bell, ClipboardList, ShieldCheck, Tags } from "lucide-react";
 import { api, type Role } from "../workspace-api";
 
 const names: Record<string,[string,string]> = {
@@ -23,6 +24,7 @@ const columns: Record<string,[string,string]> = {
   product_name:["পণ্য","Product"], quantity:["পরিমাণ","Quantity"], district:["জেলা","District"],
   listing_id:["তালিকা নম্বর","Listing number"], product:["পণ্য","Product"], market:["বাজার","Market"],
   price:["দাম","Price"], observed_on:["তারিখ","Date"], needed_on:["প্রয়োজনের তারিখ","Needed by"],
+  review_status:["যাচাইয়ের অবস্থা","Review status"],
 };
 type CenterData = {
   counts: Record<string,number>; pending:number;
@@ -37,29 +39,42 @@ export default function OwnerCenter({language, roles, switchRole, busy}: {
   const [data,setData]=useState<CenterData>();
   const [failed,setFailed]=useState(false);
   const [retry,setRetry]=useState(0);
+  const [demo,setDemo]=useState(false);
+  const [preparing,setPreparing]=useState(false);
   const t=(bn:string,en:string)=>language==="bn"?bn:en;
   const label=(value:string)=>names[value]?t(...names[value]):value;
   useEffect(()=>{
     const controller=new AbortController();
-    api<CenterData>("/owner?" + new URLSearchParams({...view,page:String(view.page)}),"GET",undefined,undefined,{signal:controller.signal})
+    api<CenterData>("/owner?" + new URLSearchParams({...view,demo:demo?"1":"0",page:String(view.page)}),"GET",undefined,undefined,{signal:controller.signal})
       .then(setData).catch(()=>{if(!controller.signal.aborted)setFailed(true);});
     return ()=>controller.abort();
-  },[view,retry]);
+  },[view,retry,demo]);
   function load(resource:string,status="",page=1) {setFailed(false);setData(undefined);setView({resource,status,page});}
   return <section className="mt-5 grid gap-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2>{t("প্রশাসন কেন্দ্র","Admin Center")}</h2>
+    <div className="admin-center-header flex flex-wrap items-center justify-between gap-3">
+      <h2 className="flex items-center gap-3"><ShieldCheck aria-hidden="true" />{t("প্রশাসন কেন্দ্র","Admin Center")}</h2>
       <Link href="/account?section=overview" className="secondary">{t("ড্যাশবোর্ডে ফিরুন","Back to dashboard")}</Link>
     </div>
     <div className="dashboard-card grid gap-3"><h3>{t("রোল দিয়ে পরীক্ষা করুন","Explore as role")}</h3>
       <div className="quick-actions">{(["farmer","officer","vendor","company"] as const).map(role=><button key={role} type="button" className="secondary" disabled={busy} onClick={()=>switchRole(role)}>{t(...roles[role])}</button>)}</div>
     </div>
     <nav className="quick-actions" aria-label={t("প্রশাসনের কাজ","Administration tools")}>
-      <Link className="secondary" href="/account?section=users">{t("অনুমোদন পরিচালনা","Manage approvals")}</Link>
-      <Link className="secondary" href="/account?section=prices">{t("বাজারদর পরিচালনা","Manage market prices")}</Link>
-      <Link className="secondary" href="/account?section=activity">{t("কার্যক্রম","Activity history")}</Link>
+      <Link className="secondary gap-2" href="/account?section=users&status=pending"><ClipboardList size={17} aria-hidden="true" />{t("অনুমোদন পরিচালনা","Manage approvals")}</Link>
+      <Link className="secondary gap-2" href="/account?section=prices"><Tags size={17} aria-hidden="true" />{t("বাজারদর পরিচালনা","Manage market prices")}</Link>
+      <Link className="secondary gap-2" href="/account?section=activity"><Activity size={17} aria-hidden="true" />{t("কার্যক্রম ও রিপোর্ট","Activity and reports")}</Link>
+      <Link className="secondary gap-2" href="/account?section=notices"><Bell size={17} aria-hidden="true" />{t("নোটিফিকেশন","Notifications")}</Link>
       <Link className="secondary" href="/account?section=system">{t("API, ডেটাবেস ও আবহাওয়া","API, database and weather")}</Link>
     </nav>
+    <div className="quick-actions" aria-label={t("ডেটার ধরন","Data type")}>
+      {([false,true] as const).map(value => <button className={demo===value?"primary !mt-0":"secondary"} aria-pressed={demo===value} key={String(value)}
+        onClick={()=>{if(demo!==value){setDemo(value);load("users");}}}>{value?t("ডেমো","Demo"):t("বাস্তব","Live")}</button>)}
+      <button className="secondary" disabled={preparing} onClick={async()=>{
+        setPreparing(true);
+        try { await api("/owner/prepare-demo","POST"); setDemo(true); load("users","pending"); setRetry(x=>x+1); }
+        catch { setFailed(true); }
+        finally {setPreparing(false);}
+      }}>{t("ডেমো প্রস্তুত করুন","Prepare demo")}</button>
+    </div>
     {failed ? <div role="alert"><p>{t("তথ্য লোড করা যায়নি।","Could not load records.")}</p><button className="secondary" onClick={()=>{setFailed(false);setRetry(x=>x+1);}}>{t("আবার চেষ্টা করুন","Retry")}</button></div>
     : !data ? <p role="status">{t("লোড হচ্ছে…","Loading…")}</p> : <>
       <div className="metric-grid">{Object.entries(data.counts).map(([key,count])=><button type="button" key={key} className="metric-tile text-left" aria-pressed={view.resource===key&&!view.status} onClick={()=>load(key)}><span>{label(key)}</span><strong>{count.toLocaleString(language)}</strong></button>)}

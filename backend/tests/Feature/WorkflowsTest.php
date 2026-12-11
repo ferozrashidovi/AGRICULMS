@@ -199,6 +199,42 @@ class WorkflowsTest extends TestCase
         $this->getJson('/api/me', $origin)->assertJsonPath('role', 'farmer');
     }
 
+    public function test_owner_admin_demo_approves_accounts_and_publishes_labeled_prices(): void
+    {
+        $origin = ['Origin' => 'http://127.0.0.1:3000'];
+        $owner = $this->account('admin');
+        $owner->forceFill(['is_owner' => true])->save();
+        $this->actingAs($owner, 'web')->postJson('/api/owner/prepare-demo', [], $origin)->assertNoContent();
+        $this->getJson('/api/owner?demo=1&resource=orders', $origin)->assertOk()
+            ->assertJsonPath('pending', 6)->assertJsonPath('counts.orders', 6)->assertJsonPath('counts.crop_listings', 3);
+        $this->getJson('/api/owner?demo=0', $origin)->assertOk()->assertJsonPath('pending', 0)->assertJsonPath('counts.orders', 0);
+        $officer = $this->getJson('/api/admin/users?status=pending&role=officer', $origin)->assertOk()->json('data.0.id');
+        $role = ['role' => 'officer', 'approved_demo_id' => $officer];
+        $this->postJson('/api/owner/role', $role, $origin)->assertNotFound();
+        $this->patchJson("/api/admin/users/$officer", ['status' => 'active'], $origin)->assertOk()->assertJsonPath('status', 'active');
+        $this->postJson('/api/owner/role', $role, $origin)->assertNoContent();
+        $this->getJson('/api/me', $origin)->assertOk()->assertJsonPath('id', $officer)->assertJsonPath('role', 'officer');
+        $this->postJson('/api/owner/role', ['role' => 'admin'], $origin)->assertNoContent();
+        $prices = $this->getJson('/api/admin/prices?status=pending', $origin)->assertOk()
+            ->assertJsonPath('counts.pending', 4)->json('data');
+        $price = $prices[0]['id'];
+        $this->getJson('/api/prices')->assertOk()->assertJsonCount(0, 'data');
+        $this->patchJson("/api/admin/prices/$price/review", ['status' => 'published'], $origin)->assertOk()
+            ->assertJsonPath('review_status', 'published')->assertJsonPath('is_demo', true);
+        $this->getJson('/api/prices')->assertOk()->assertJsonPath('data.0.id', $price)->assertJsonPath('data.0.is_demo', true);
+        $this->getJson('/api/notices', $origin)->assertOk()->assertJsonCount(10, 'data');
+        $this->postJson('/api/owner/prepare-demo', [], $origin)->assertNoContent();
+        $this->getJson('/api/owner?demo=1', $origin)->assertOk()->assertJsonPath('pending', 5);
+        $this->getJson('/api/admin/prices?status=pending', $origin)->assertOk()->assertJsonPath('counts.pending', 3);
+        $day = now('Asia/Dhaka')->toDateString();
+        $this->getJson("/api/admin/report?from=$day&to=$day&demo=1", $origin)->assertOk()
+            ->assertJsonPath('rows.0.orders', 6)->assertJsonPath('rows.0.listings', 3);
+        $this->getJson("/api/admin/report?from=$day&to=$day&demo=0", $origin)->assertOk()->assertJsonPath('rows.0.orders', 0);
+        auth()->forgetGuards();
+        $this->actingAs($this->account('admin'), 'web')->getJson("/api/admin/users/$officer", $origin)->assertNotFound();
+        $this->getJson("/api/admin/prices/$price", $origin)->assertNotFound();
+    }
+
     public function test_teacher_demo_has_private_role_profiles_and_no_admin_access(): void
     {
         $origin = ['Origin' => 'http://127.0.0.1:3000'];

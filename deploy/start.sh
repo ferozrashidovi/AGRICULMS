@@ -7,6 +7,7 @@ set -eu
 test -s /app/frontend/index.html
 php artisan agriculms:migrate --no-interaction
 php artisan agriculms:public-demo --no-interaction
+php artisan agriculms:admin-demo --no-interaction
 php artisan config:cache --no-interaction
 
 exec frankenphp run --config /etc/caddy/Caddyfile --adapter caddyfile

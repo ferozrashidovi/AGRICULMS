@@ -59,7 +59,7 @@ class Workspace extends Records
             ],
             'company' => ['enquiries' => DB::table('enquiries')->where('company_id', $id)],
             'admin' => [
-                'users' => DB::table('users'), 'advisories' => DB::table('advisories'),
+                'users' => self::adminUsers($request->user()), 'advisories' => DB::table('advisories'),
                 'orders' => DB::table('orders'), 'enquiries' => DB::table('enquiries'),
             ],
         };
@@ -105,7 +105,7 @@ class Workspace extends Records
                 'published' => DB::table('products')->where('vendor_id', $id)->where('available', true)->count(),
                 'incoming' => DB::table('orders')->where('vendor_id', $id)->where('status', 'placed')->count(),
             ],
-            'admin' => User::query()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status')->all(),
+            'admin' => self::adminUsers($request->user())->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status')->all(),
             default => [],
         };
 
@@ -128,10 +128,7 @@ class Workspace extends Records
         };
         $advisory = $daily(DB::table('advisories')->where('is_demo', $demo), 'advisories');
         $listings = $daily(DB::table('crop_listings')->where('is_demo', $demo), 'crop_listings');
-        $orders = DB::table('orders')->join('users as farmers', 'orders.farmer_id', '=', 'farmers.id')
-            ->join('products', 'orders.product_id', '=', 'products.id');
-        $demo ? $orders->where(fn ($query) => $query->where('farmers.is_demo', true)->orWhere('products.is_demo', true))
-            : $orders->where('farmers.is_demo', false)->where('products.is_demo', false);
+        $orders = self::reportOrders($demo);
         $statuses = (clone $orders)->where('orders.created_at', '>=', $bounds[0])->where('orders.created_at', '<', $bounds[1])
             ->selectRaw('orders.status, count(*)::int as total, sum(orders.quantity * orders.price)::text as value')
             ->groupBy('orders.status')->orderBy('orders.status')->get();
@@ -143,6 +140,16 @@ class Workspace extends Records
         }
 
         return ['rows' => $rows, 'statuses' => $statuses];
+    }
+
+    public static function reportOrders(bool $demo)
+    {
+        $orders = DB::table('orders')->join('users as farmers', 'orders.farmer_id', '=', 'farmers.id')
+            ->join('products', 'orders.product_id', '=', 'products.id');
+
+        return $demo
+            ? $orders->where(fn ($query) => $query->where('farmers.is_demo', true)->orWhere('products.is_demo', true))
+            : $orders->where('farmers.is_demo', false)->where('products.is_demo', false);
     }
 
     public function system(Request $request)
@@ -167,7 +174,7 @@ class Workspace extends Records
     public function users(Request $request)
     {
         $this->allow($request, 'admin');
-        $query = User::query()->latest('id');
+        $query = self::adminUsers($request->user())->latest('id');
         $filters = $request->validate(['q' => 'nullable|string|max:100', 'status' => 'nullable|in:active,pending,rejected,suspended']);
         if (! empty($filters['q'])) {
             $search = '%'.$filters['q'].'%';
@@ -181,7 +188,20 @@ class Workspace extends Records
             $query->where('role', $role);
         }
 
-        return $query->paginate(25, Accounts::FIELDS);
+        return $query->paginate(25, [...Accounts::FIELDS, 'approval_demo_owner_id']);
+    }
+
+    public static function adminUsers(User $admin)
+    {
+        return User::query()->whereNull('demo_owner_id')->where('role', '<>', 'demo_host')
+            ->where(fn ($query) => $query->whereNull('approval_demo_owner_id')->orWhere('approval_demo_owner_id', $admin->id));
+    }
+
+    public function showAdminUser(Request $request, int $user)
+    {
+        $this->allow($request, 'admin');
+
+        return self::adminUsers($request->user())->findOrFail($user, [...Accounts::FIELDS, 'approval_demo_owner_id']);
     }
 
     public function userStatus(Request $request, int $user)
@@ -192,6 +212,7 @@ class Workspace extends Records
         return DB::transaction(function () use ($admin, $user, $status) {
             $record = User::query()->lockForUpdate()->findOrFail($user);
             abort_if($record->is_owner || $record->demo_owner_id !== null, 403);
+            abort_if($record->approval_demo_owner_id !== null && (int) $record->approval_demo_owner_id !== $admin, 404);
             abort_if($record->role === 'admin', 403);
             $next = ['pending' => ['active', 'rejected'], 'active' => ['suspended'], 'suspended' => ['active'], 'rejected' => ['active']];
             abort_unless(in_array($status, $next[$record->status] ?? [], true), 409);
@@ -245,7 +266,7 @@ class Workspace extends Records
         ]);
         $columns = ['id', 'area', 'product', 'market', 'unit', 'source', 'price', 'observed_on', 'is_demo'];
         [$cropGroup, $bindings] = PublicCatalog::cropGroup('product');
-        $query = DB::table('market_prices')->select($columns)->selectRaw($cropGroup.' AS crop_key', $bindings);
+        $query = DB::table('market_prices')->where('review_status', 'published')->select($columns)->selectRaw($cropGroup.' AS crop_key', $bindings);
         if ($area = $filters['area'] ?? null) {
             $query->where(function ($scope) use ($area): void {
                 $scope->where('area', $area)->orWhere(function ($legacy) use ($area): void {
@@ -285,6 +306,43 @@ class Workspace extends Records
         }
     }
 
+    public static function adminPriceQuery(User $admin)
+    {
+        return DB::table('market_prices')->where(fn ($query) => $query->whereNull('review_demo_owner_id')
+            ->orWhere('review_demo_owner_id', $admin->id));
+    }
+
+    public function adminPrices(Request $request, ?int $price = null)
+    {
+        $this->allow($request, 'admin');
+        $base = self::adminPriceQuery($request->user());
+        if ($price !== null) {
+            return response()->json($base->find($price) ?? abort(404));
+        }
+        $filters = $request->validate(['status' => 'nullable|in:pending,published,rejected']);
+        $counts = (clone $base)->selectRaw('review_status, count(*) as total')->groupBy('review_status')->pluck('total', 'review_status');
+        if ($status = $filters['status'] ?? null) {
+            $base->where('review_status', $status);
+        }
+
+        return $base->orderByRaw("case when review_status = 'pending' then 0 else 1 end")
+            ->latest('observed_on')->latest('id')->paginate(25)->toArray() + ['counts' => $counts];
+    }
+
+    public function reviewPrice(Request $request, int $price)
+    {
+        $admin = $this->allow($request, 'admin');
+        $status = $request->validate(['status' => 'required|in:published,rejected'])['status'];
+
+        return DB::transaction(function () use ($request, $price, $status, $admin) {
+            $record = self::adminPriceQuery($request->user())->lockForUpdate()->find($price) ?? abort(404);
+            abort_unless($record->review_status === 'pending', 409);
+            $this->activity($admin, 'market_price.'.$status, $price);
+
+            return response()->json($this->update('market_prices', $price, ['review_status' => $status]));
+        });
+    }
+
     public function price(Request $request, ?int $price = null)
     {
         $id = $this->allow($request, 'admin');
@@ -297,9 +355,12 @@ class Workspace extends Records
             'area' => ['nullable', Rule::in(array_keys(self::AREAS))],
         ]);
 
-        return DB::transaction(function () use ($price, $data, $id) {
+        return DB::transaction(function () use ($price, $data, $id, $request) {
             if ($price !== null) {
-                $this->row('market_prices', $price, true);
+                $before = self::adminPriceQuery($request->user())->lockForUpdate()->find($price) ?? abort(404);
+                if ($before->review_demo_owner_id !== null) {
+                    $data['is_demo'] = true;
+                }
             }
             $record = $price === null ? $this->create('market_prices', $data) : $this->update('market_prices', $price, $data);
             $this->activity($id, 'market_price.saved', $record->id);

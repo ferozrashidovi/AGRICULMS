@@ -31,7 +31,8 @@ class OwnerDemo
         $identity = Auth::guard('web')->user();
         abort_unless($identity?->status === 'active' && (($identity->is_owner && $identity->role === 'admin')
             || ($identity->role === 'demo_host' && $identity->is_demo)), 403);
-        $profile = User::query()->where('demo_owner_id', $identity->id)
+        $profile = User::query()->where(fn ($query) => $query->where('demo_owner_id', $identity->id)
+            ->orWhere('approval_demo_owner_id', $identity->id))
             ->where('is_demo', true)->where('status', 'active')
             ->whereIn('role', ['farmer', 'officer', 'vendor', 'company'])
             ->find($request->session()->get('demo_profile_id'));

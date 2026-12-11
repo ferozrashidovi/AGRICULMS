@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
-class Accounts extends Controller
+class Accounts extends Records
 {
     public const ROLES = ['farmer', 'officer', 'vendor', 'company', 'admin'];
 
@@ -29,6 +29,9 @@ class Accounts extends Controller
         ]);
         $user = new User;
         $user->forceFill($data + ['status' => $data['role'] === 'farmer' ? 'active' : 'pending', 'is_demo' => false])->save();
+        if ($user->status === 'pending') {
+            $this->notifyAccountReview($user->id);
+        }
         Auth::guard('web')->login($user);
         $request->session()->regenerate();
         $request->session()->forget(['demo_profile_id', 'member_profile_id']);
@@ -46,7 +49,7 @@ class Accounts extends Controller
         unset($data['remember'], $data['preferred_role']);
         $data['email'] = strtolower($data['email']);
         $guard = Auth::guard('web');
-        if (! $guard->attempt($data + ['demo_owner_id' => null, 'member_user_id' => null, fn ($query) => $query->where('role', '<>', 'demo_host')], $remember)) {
+        if (! $guard->attempt($data + ['demo_owner_id' => null, 'approval_demo_owner_id' => null, 'member_user_id' => null, fn ($query) => $query->where('role', '<>', 'demo_host')], $remember)) {
             throw ValidationException::withMessages(['email' => [__('auth.failed')]]);
         }
         $request->session()->regenerate();

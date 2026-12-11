@@ -1,11 +1,21 @@
 <?php
 
+use App\Http\Controllers\OwnerCenter;
 use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+
+Artisan::command('agriculms:admin-demo', function (): int {
+    $controller = app(OwnerCenter::class);
+    User::query()->where('is_owner', true)->where('role', 'admin')->where('status', 'active')
+        ->each(fn (User $owner) => $controller->seedAdminDemo($owner));
+    $this->info('Owner demo scenarios prepared.');
+
+    return 0;
+})->purpose('Prepare labeled owner demo requests and activity without resetting prior decisions');
 
 Artisan::command('agriculms:migrate', function (): int {
     $database = DB::connection();
