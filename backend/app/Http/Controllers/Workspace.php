@@ -72,12 +72,16 @@ class Workspace extends Records
                     'orders' => ['product_name', 'status'],
                     'listings' => ['crop', 'status'],
                     'enquiries' => ['status'],
-                    'products' => ['name'],
+                    'products' => ['name', 'name_bn', 'category', 'price', 'stock', 'unit', 'available', 'is_demo', 'demo_key', 'photo'],
                 };
-                if ($role === 'vendor' && $module === 'products') {
-                    $query->where('available', true)->where('stock', '<=', 5);
+                if ($role === 'vendor' && $module === 'orders') {
+                    $query->whereIn('status', ['placed', 'accepted', 'processing']);
                 }
-                $recent[$module] = $query->latest('created_at')->latest('id')->limit(3)->get(['id', 'created_at', ...$columns]);
+                $query->select(['id', 'created_at', ...$columns]);
+                if ($role === 'farmer' && $module === 'advisories') {
+                    $query->selectRaw('exists (select 1 from advisory_replies where advisory_replies.advisory_id = advisories.id) as has_reply');
+                }
+                $recent[$module] = $query->latest('created_at')->latest('id')->limit(3)->get();
             }
         }
 
@@ -96,7 +100,11 @@ class Workspace extends Records
             'officer' => ['open' => DB::table('advisories')->where('status', 'open')->whereIn('farmer_id', PublicCatalog::visibleOwners('farmer'))->count(),
                 'assigned' => DB::table('advisories')->where('officer_id', $id)->where('status', 'assigned')->count(),
                 'resolved' => DB::table('advisories')->where('officer_id', $id)->where('status', 'resolved')->count()],
-            'vendor' => ['low' => DB::table('products')->where('vendor_id', $id)->where('stock', '<=', 5)->where('available', true)->count()],
+            'vendor' => [
+                'low' => DB::table('products')->where('vendor_id', $id)->where('stock', '<=', 5)->where('available', true)->count(),
+                'published' => DB::table('products')->where('vendor_id', $id)->where('available', true)->count(),
+                'incoming' => DB::table('orders')->where('vendor_id', $id)->where('status', 'placed')->count(),
+            ],
             'admin' => User::query()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status')->all(),
             default => [],
         };

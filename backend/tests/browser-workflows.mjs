@@ -9,9 +9,9 @@ const tag = randomUUID().slice(0, 7);
 const expect = playwrightExpect.configure({timeout: 15_000});
 const roles = { farmer:"কৃষক", officer:"কৃষি কর্মকর্তা", vendor:"বিক্রেতা", company:"ফসল ক্রেতা", admin:"প্রশাসক" };
 const cardTargets = {
-  farmer: ["advisories", "products", "orders", "listings", "buying-requirements", "enquiries"],
+  farmer: ["advisories", "listings", "orders", "products", "buying-requirements", "enquiries"],
   officer: ["advisories&status=open", "advisories&status=assigned", "advisories&status=resolved"],
-  vendor: ["products", "products&create=1", "products&status=low", "orders&status=placed", "overview#vendor-sales"],
+  vendor: ["orders&status=placed", "products&status=low", "products&status=published"],
   company: ["listings", "buying-requirements#publish-requirement", "buying-requirements#my-requirements", "enquiries", "enquiries&status=answered"],
   admin: ["users&status=pending", "users", "prices", "activity", "system"],
 };
@@ -143,7 +143,7 @@ for (const {name,...options} of profiles) {
       await expect(page.locator(".dashboard-bell")).toBeVisible();
       await page.getByLabel("ভাষা").selectOption("en");
       await expect(page.getByRole("button", exact("Sign out"))).toHaveCount(0);
-      await expect(page.getByRole("heading", exact("Recent activity"))).toBeVisible();
+      await expect(page.getByRole("heading", exact(role === "vendor" ? "Orders to handle" : "Recent activity"))).toBeVisible();
       await layout(page);
       await page.getByLabel("Language").selectOption("bn");
       if (role === "farmer") await expect(page.getByRole("link", exact("আমার ফসল কেনার অনুরোধ"))).toBeVisible();
@@ -158,7 +158,7 @@ for (const {name,...options} of profiles) {
         }
       }
       if (name === "desktop") {
-        await expect(page.getByRole("heading",exact("সাম্প্রতিক কাজ"))).toBeVisible();
+        await expect(page.getByRole("heading",exact(role === "vendor" ? "অর্ডারের করণীয়" : "সাম্প্রতিক কাজ"))).toBeVisible();
         await capture(page,({farmer:"02-farmer",officer:"03-officer",vendor:"04-vendor",company:"05-company",admin:"06-admin"})[role]);
       }
       await openMenu(page);
@@ -419,7 +419,7 @@ for (const {name,...options} of profiles) {
     if (name === "desktop" && captures) {
       for (const [role, filename] of Object.entries({farmer:"02-farmer",officer:"03-officer",vendor:"04-vendor",company:"05-company",admin:"06-admin"})) {
         await go(pages[role],"সারাংশ");
-        await expect(pages[role].getByRole("heading",exact("সাম্প্রতিক কাজ"))).toBeVisible();
+        await expect(pages[role].getByRole("heading",exact(role === "vendor" ? "অর্ডারের করণীয়" : "সাম্প্রতিক কাজ"))).toBeVisible();
         await capture(pages[role],filename);
       }
     }

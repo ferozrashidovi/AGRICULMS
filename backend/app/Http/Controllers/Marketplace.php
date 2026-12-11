@@ -12,6 +12,7 @@ class Marketplace extends Records
     private const MEDIA_KEY = "case when is_demo and demo_key in ('power-tiller', 'maize-sheller', 'irrigation-pump',
         'paddy-reaper', 'paddy-thresher', 'fertilizer-compost', 'seeds-vegetable', 'seed-mustard', 'tool-spade', 'tool-watering-can')
         then demo_key end as media_key";
+
     public function productEnquiries(Request $request)
     {
         $vendor = $this->allow($request, 'vendor');
@@ -70,6 +71,9 @@ class Marketplace extends Records
             : $query->where('available', true)->whereIn('vendor_id', PublicCatalog::visibleOwners('vendor'));
         if ($request->user()->role === 'vendor' && $request->query('status') === 'low') {
             $query->where('available', true)->where('stock', '<=', 5);
+        }
+        if ($request->user()->role === 'vendor' && $request->query('status') === 'published') {
+            $query->where('available', true);
         }
         if ($search = trim($request->string('q')->limit(100, '')->toString())) {
             $query->where(fn ($q) => $q->where('name', 'ilike', '%'.$search.'%')->orWhere('category', 'ilike', '%'.$search.'%'));

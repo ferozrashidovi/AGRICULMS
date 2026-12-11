@@ -21,15 +21,15 @@ export function SupplyPreview({ language }: { language: Language }) {
         return <li key={item.id} className="service-tile break-words">
           <ProductPicture product={item} language={language} />
           <h3>{(language === "bn" && item.name_bn) || item.name}</h3>
-          {item.is_demo && <DemoBadge language={language} listing />}
-          <p>৳{localNumber(item.price, language)} / {unit}{item.area && " · " + placeLabel(item.area, language)}</p>
+          {item.area && <p>{placeLabel(item.area, language)}</p>}
+          <strong className="catalog-price">৳{localNumber(item.price, language)} / {unit}</strong>
           <p>{t("মজুত", "Stock")} · {localNumber(item.stock, language)} {unit}</p>
+          {item.is_demo && <DemoBadge language={language} listing />}
           <Link className="card-link" href={`/inputs?product=${item.id}`}>{t("বিস্তারিত দেখুন", "View details")}</Link>
         </li>;
       })}
     </ul>;
   return <>
-    <Link className="card-link" href="/inputs">{t("সার, বীজ ও সরঞ্জামসহ সব পণ্য", "All products including fertiliser, seeds and tools")}</Link>
     {cards(items)}
     <section className="mt-8" aria-labelledby="vendor-adverts-heading">
       <div className="farm-section-heading">

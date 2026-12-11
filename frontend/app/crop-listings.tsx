@@ -52,7 +52,8 @@ export function CropCards({ items, language }: { items: PublicCrop[]; language: 
       <div className="tile-top"><Wheat size={22} aria-hidden="true" /><ChevronRight size={18} aria-hidden="true" /></div>
       <h3>{cropName(crop, language)}</h3><p>{cropLocation(crop, language)}</p>
       {crop.display_name && <p>{crop.display_name}</p>}
-      <p>{localNumber(crop.quantity, language)} {catalogLabel(units, crop.unit, language)} · ৳{localNumber(crop.price, language)} / {catalogLabel(units, crop.unit, language)}</p>
+      <strong className="catalog-price">৳{localNumber(crop.price, language)} / {catalogLabel(units, crop.unit, language)}</strong>
+      <p>{language === "bn" ? "পরিমাণ" : "Quantity"} · {localNumber(crop.quantity, language)} {catalogLabel(units, crop.unit, language)}</p>
       {crop.is_demo && <DemoBadge language={language} />}
       <span className="card-link">{language === "bn" ? "বিস্তারিত দেখুন" : "View details"}</span>
     </Link>

@@ -107,6 +107,7 @@ export default function Home() {
             <span className="service-icon" data-kind="supplies"><ShoppingBasket size={24} aria-hidden="true" /></span>
             <h2 id="machinery-title">{t("কৃষিযন্ত্র বাজার", "Machinery Market")}</h2>
             <div className="quick-actions">
+              <Link className="card-link !mt-0 !pt-0" href="/inputs">{t("সব উপকরণ দেখুন", "View all farm inputs")}</Link>
               <Link className="primary !mt-0" href="/inputs?category=machinery">{t("যন্ত্রপাতি দেখুন", "Browse machinery")}</Link>
               <Link className="secondary" href="/account?section=products&create=1&intent=machinery">{t("যন্ত্রপাতির বিজ্ঞাপন দিন", "Advertise machinery")}</Link>
             </div>

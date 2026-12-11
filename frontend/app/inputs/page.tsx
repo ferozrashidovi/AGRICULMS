@@ -78,7 +78,7 @@ function ProductList({ language, initialCategory }: { language: Language; initia
           <ProductPicture product={product} language={language} />
           <h3>{(language === "bn" && product.name_bn) || product.name}</h3>
           <p>{catalogLabel(categories, product.category, language)}{product.area && " · " + placeLabel(product.area, language)}</p>
-          <p>৳{localNumber(product.price, language)} / {catalogLabel(units, product.unit, language)}</p>
+          <strong className="catalog-price">৳{localNumber(product.price, language)} / {catalogLabel(units, product.unit, language)}</strong>
           <Stock product={product} language={language} />
           {product.is_demo && <DemoBadge language={language} listing={product.category === "machinery"} />}
           <span className="card-link">{t("বিস্তারিত দেখুন", "View details")}</span>
