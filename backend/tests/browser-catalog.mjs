@@ -156,7 +156,7 @@ foreach (json_decode(getenv('CATALOG_TEST_FIXTURES'), true) as $fixture) {
     stage = "vendor and farmer ordering";
     const vendor = await open();
     await login(vendor, "vendor");
-    await link(vendor, "Add a product or machine").click();
+    await link(vendor, "Create an advertisement").click();
     await fill(vendor, { name: product, description: "Machine for test", area: "Khulna", price: "135000", stock: "1",
       brand_model: "Test model", specifications: "Vendor supplied test specifications" });
     await named(vendor, "condition").selectOption("used");
