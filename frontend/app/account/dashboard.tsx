@@ -420,6 +420,7 @@ export default function Dashboard({ account, language, section, record, initialS
       {catalogKind && !detail && !startNew && <Link className="primary !mt-0 gap-2" href={url(current + "&create=1")}><Plus size={18} aria-hidden="true" />{catalogAction}</Link>}
     </div>}
       {current === "advisories" && !detail && <ConsultationHours officer={account.role === "officer" ? account.id : undefined} t={t} />}
+      {current === "activity" && account.role === "admin" && <ActivityReport t={t} />}
       {current === "prices" && account.role === "admin" && !detail && <div className="metric-grid">
         {(["pending", "published", "rejected"] as const).map((key) => <Metric key={key} Icon={key === "pending" ? Clock3 : key === "published" ? CircleCheck : Tags}
           title={label(key, t)} value={number((data as (Page & {counts?: Record<string, number>}) | null)?.counts?.[key] ?? 0, t)}
