@@ -43,6 +43,8 @@ class TeacherDemo extends OwnerCenter
                 $this->notice($farmer->id, 'order', $order->id);
             }
 
+            $this->seedProductEnquiries($host);
+
             return [$host, $this->profile($host, $data['role'])];
         });
         if (! $operator) {

@@ -71,6 +71,8 @@ Route::middleware(['auth:sanctum', OwnerDemo::class])->group(function () {
     Route::post('/advisories/{case}/replies', [Advisories::class, 'reply'])->middleware(ReplayFormSubmission::class);
     Route::get('/products', [Marketplace::class, 'products']);
     Route::get('/product-enquiries', [Marketplace::class, 'productEnquiries']);
+    Route::get('/product-enquiries/{enquiry}', [Marketplace::class, 'showProductEnquiry']);
+    Route::post('/products/{product}/enquiries', [Marketplace::class, 'sendProductEnquiry'])->middleware(ReplayFormSubmission::class);
     Route::get('/products/{product}', [Marketplace::class, 'showProduct']);
     Route::post('/products', [Marketplace::class, 'product'])->middleware(ReplayFormSubmission::class);
     Route::patch('/products/{product}', [Marketplace::class, 'product']);

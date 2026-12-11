@@ -55,7 +55,7 @@ const labels: Record<string, [string, string]> = {
   listings: ["ফসলের তালিকা", "Crop listings"], enquiries: ["ক্রয়ের আগ্রহ", "Purchase enquiries"],
   notices: ["নোটিফিকেশন", "Notifications"], weather: ["আবহাওয়া", "Weather"], prices: ["বাজারদর", "Market prices"],
   "buying-requirements": ["ক্রয়ের চাহিদা", "Buying requirements"],
-  "product-enquiries": ["পণ্য কেনার আগ্রহ", "Product enquiries"],
+  "product-enquiries": ["পণ্য কেনার অনুরোধ", "Buying requests"],
   users: ["ব্যবহারকারী", "Users"], activity: ["কার্যক্রম", "Activity"],
   farmer: ["কৃষক", "Farmer"], officer: ["কৃষি কর্মকর্তা", "Agricultural Officer"],
   vendor: ["বিক্রেতা", "Vendor"], company: ["ফসল ক্রেতা", "Crop Buyer"], admin: ["প্রশাসক", "Administrator"],
@@ -67,6 +67,7 @@ const labels: Record<string, [string, string]> = {
   unread: ["অপঠিত", "Unread"],
   system: ["সিস্টেমের অবস্থা", "System status"], low: ["কম মজুত", "Low stock"],
   advisory: ["পরামর্শের উত্তর", "Advisory reply"], order: ["অর্ডারের অগ্রগতি", "Order update"], enquiry: ["ফসলের ক্রয়ের আগ্রহ", "Crop enquiry"],
+  "product-enquiry": ["পণ্য কেনার নতুন অনুরোধ", "New buying request"],
   quantity: ["পরিমাণ", "Quantity"], price: ["এককের দাম", "Unit price"], stock: ["মজুত", "Stock"],
   category: ["ধরন", "Category"], district: ["জেলা", "District"], upazila: ["উপজেলা", "Upazila"],
   available_on: ["প্রাপ্যতার তারিখ", "Available from"], observed_on: ["তথ্যের তারিখ", "Observed on"],
@@ -85,7 +86,7 @@ const labels: Record<string, [string, string]> = {
   "order.cancelled": ["অর্ডার বাতিল হয়েছে", "Order cancelled"],
 };
 const sections: Record<Role, string[]> = {
-  farmer: ["advisories", "products", "orders", "listings", "buying-requirements", "enquiries", "notices", "prices"],
+  farmer: ["advisories", "products", "orders", "product-enquiries", "listings", "buying-requirements", "enquiries", "notices", "prices"],
   officer: ["advisories", "notices", "weather", "prices"],
   vendor: ["products", "orders", "product-enquiries", "notices", "weather", "prices"],
   company: ["listings", "buying-requirements", "enquiries", "notices", "weather", "prices"],
@@ -244,7 +245,7 @@ export default function Dashboard({ account, language, section, record, initialS
   const [dismissedEdit, setDismissedEdit] = useState(false);
   const [saved, setSaved] = useState(false);
   const [published, setPublished] = useState<Entry>();
-  const recordSections = ["advisories", "orders", "enquiries", "listings", "products"];
+  const recordSections = ["advisories", "orders", "enquiries", "listings", "products", "product-enquiries"];
   const detail = Boolean(record && recordSections.includes(current));
   const apiPath = current === "users" || current === "activity" ? "/admin/" + current : "/" + current;
 
@@ -315,7 +316,7 @@ export default function Dashboard({ account, language, section, record, initialS
     const descriptors = ["crop", "area", "category", "district", "upazila", "quantity", "price", "stock", "available_on", "observed_on", "source"];
     const transition = account.role === "farmer" ? (status === "placed" ? ["cancelled"] : []) : ({ placed: ["accepted", "cancelled"], accepted: ["processing", "cancelled"], processing: ["delivered", "cancelled"] } as Record<string, string[]>)[status] ?? [];
     const adminActions = ({ pending: ["active", "rejected"], active: ["suspended"], suspended: ["active"], rejected: ["active"] } as Record<string, string[]>)[status] ?? [];
-    const noticeSection = ({ advisory: "advisories", order: "orders", enquiry: "enquiries" } as Record<string, string>)[String(entry.kind)];
+    const noticeSection = ({ advisory: "advisories", order: "orders", enquiry: "enquiries", "product-enquiry": "product-enquiries" } as Record<string, string>)[String(entry.kind)];
     return <article key={entry.id} className="dashboard-record min-w-0 break-words">
       {current === "listings" && <CropPhoto crop={{crop:String(entry.crop ?? ""), crop_key:typeof entry.crop_key === "string" ? entry.crop_key : null,
         photo:typeof entry.photo === "string" ? entry.photo : undefined}} language={language} credits={detail} />}
@@ -323,6 +324,11 @@ export default function Dashboard({ account, language, section, record, initialS
         category:String(entry.category ?? ""), is_demo:Boolean(entry.is_demo), photo:typeof entry.photo === "string" ? entry.photo : undefined,
         media_key:typeof entry.media_key === "string" ? entry.media_key : typeof entry.demo_key === "string" ? entry.demo_key : undefined}} language={language} details={detail} />}
       <h3>{name}</h3>
+      {current === "product-enquiries" && <p>
+        {account.role === "farmer" ? t("ভেন্ডর", "Vendor") : t("প্রেরক", "From")} · {String(
+          account.role === "farmer" ? entry.vendor_name : entry.display_name ?? t("অতিথি", "Guest")
+        )}
+      </p>}
       {Boolean(entry.is_demo) && <p className="font-bold">{t("ডেমো তথ্য", "Demo data")}</p>}
       {status && <div className="mt-2"><span className="status-pill" data-tone={["pending", "placed", "open", "assigned"].includes(status) ? "pending" : ["rejected", "suspended", "cancelled"].includes(status) ? "danger" : undefined}>{label(status, t)}</span></div>}
       {Boolean(entry.created_at) && <p>{date(entry.created_at, language)}</p>}
@@ -349,6 +355,15 @@ export default function Dashboard({ account, language, section, record, initialS
         : <p>{t("মজুত শেষ", "Out of stock")}</p>)}
       {current === "orders" && <div className="flex flex-wrap gap-2">{transition.map((next) => <Action key={next} t={t} run={() => mutate(`/orders/${entry.id}`, "PATCH", { status: next })}>{label(next, t)}</Action>)}</div>}
       {current === "orders" && <p>{t("মোট দাম", "Total")} ৳{number(entry.total ?? orderTotal(entry.price, entry.quantity), t)}</p>}
+      {current === "products" && detail && account.role === "farmer" && <details className="mt-3">
+        <summary>{t("কেনার অনুরোধ পাঠান", "Send buying request")}</summary>
+        <p>{t("পরিমাণ ও বার্তা লিখে ভেন্ডরকে আপনার আগ্রহ জানান।", "Tell the vendor how much you want to buy and include a message.")}</p>
+        <Form t={t} definitions={[["quantity", "চাহিদার পরিমাণ", "Requested quantity", "decimal"], ["message", "বার্তা", "Message", "textarea"]]}
+          submit={async (values, submission) => {
+            const request = await api<Entry>(`/products/${entry.id}/enquiries`, "POST", values, submission);
+            window.location.assign(url("product-enquiries", request.id));
+          }} action={t("অনুরোধ পাঠান", "Send request")} />
+      </details>}
       {current === "listings" && account.role === "company" && <details open={detail && intent === "enquiry" ? true : undefined} className="mt-3"><summary>{t("ক্রয়ের আগ্রহ জানান", "Send purchase enquiry")}</summary><p>{t("এটি কেবল ক্রয়ের আগ্রহ জানায়।", "This sends an expression of interest.")}</p><Form t={t} definitions={[["quantity", "প্রয়োজনীয় পরিমাণ", "Requested quantity", "decimal"], ["message", "বার্তা", "Message", "textarea"]]} submit={(values, submission) => mutate(`/listings/${entry.id}/enquiries`, "POST", values, submission)} action={t("আগ্রহ পাঠান", "Send enquiry")} /></details>}
       {current === "enquiries" && detail && account.role === "farmer" && status === "pending" && <Form t={t} definitions={[["reply", "উত্তর", "Reply", "textarea"]]} submit={(values, submission) => mutate(`/enquiries/${entry.id}/reply`, "POST", values, submission)} action={t("উত্তর পাঠান", "Send reply")} />}
       {current === "users" && entry.role !== "admin" && <div className="flex flex-wrap gap-2">{adminActions.map((next) => <Action key={next} t={t} destructive={next !== "active"}
@@ -391,6 +406,7 @@ export default function Dashboard({ account, language, section, record, initialS
       {saved && <div>
         <p role="status">{t("পরিবর্তন সংরক্ষিত হয়েছে।", "Changes saved.")}</p>
         {current === "products" && account.role === "farmer" && <Link className="card-link inline-block" href={url("orders")}>{t("আমার অর্ডার দেখুন", "View my orders")}</Link>}
+        {current === "product-enquiries" && account.role === "farmer" && <Link className="card-link inline-block" href={url("products")}>{t("কৃষি উপকরণ দেখুন", "Browse farm supplies")}</Link>}
         {current === "listings" && account.role === "company" && <Link className="card-link inline-block" href={url("enquiries")}>{t("পাঠানো আগ্রহ দেখুন", "View sent enquiries")}</Link>}
       </div>}
       {published && <div className="workspace-empty">

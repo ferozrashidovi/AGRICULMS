@@ -15,11 +15,49 @@ class Marketplace extends Records
 
     public function productEnquiries(Request $request)
     {
-        $vendor = $this->allow($request, 'vendor');
+        return $this->productEnquiryQuery($request)->latest('product_enquiries.id')->paginate(25);
+    }
+
+    public function showProductEnquiry(Request $request, int $enquiry)
+    {
+        $record = $this->productEnquiryQuery($request)->where('product_enquiries.id', $enquiry)->first() ?? abort(404);
+
+        return response()->json($record);
+    }
+
+    public function sendProductEnquiry(Request $request, int $product)
+    {
+        $farmer = $this->allow($request, 'farmer');
+        $values = $request->validate([
+            'quantity' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
+            'message' => 'required|string|max:2000',
+        ]);
+        $item = $this->publishedProducts()->find($product) ?? abort(404);
+
+        return DB::transaction(function () use ($request, $farmer, $values, $item) {
+            $enquiry = $this->create('product_enquiries', $values + [
+                'product_id' => $item->id,
+                'farmer_id' => $farmer,
+                'display_name' => mb_substr($request->user()->name, 0, 80),
+                'is_demo' => $request->user()->is_demo || $item->is_demo,
+            ]);
+            $this->notice($item->vendor_id, 'product-enquiry', $enquiry->id);
+
+            return response()->json($enquiry, 201);
+        });
+    }
+
+    private function productEnquiryQuery(Request $request): Builder
+    {
+        $id = $this->allow($request, 'farmer', 'vendor');
+        $ownership = $request->user()->role === 'farmer' ? 'product_enquiries.farmer_id' : 'products.vendor_id';
 
         return DB::table('product_enquiries')->join('products', 'products.id', '=', 'product_enquiries.product_id')
-            ->where('products.vendor_id', $vendor)->latest('product_enquiries.id')
-            ->select(['product_enquiries.*', 'products.name as product_name'])->paginate(25);
+            ->join('users as vendors', 'vendors.id', '=', 'products.vendor_id')
+            ->where($ownership, $id)
+            ->select(['product_enquiries.id', 'product_enquiries.quantity', 'product_enquiries.message',
+                'product_enquiries.display_name', 'product_enquiries.created_at', 'product_enquiries.is_demo',
+                'products.name as product_name', 'products.name_bn', 'products.unit', 'vendors.name as vendor_name']);
     }
 
     private function publishedProducts(): Builder

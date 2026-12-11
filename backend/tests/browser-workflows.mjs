@@ -9,9 +9,9 @@ const tag = randomUUID().slice(0, 7);
 const expect = playwrightExpect.configure({timeout: 15_000});
 const roles = { farmer:"কৃষক", officer:"কৃষি কর্মকর্তা", vendor:"বিক্রেতা", company:"ফসল ক্রেতা", admin:"প্রশাসক" };
 const cardTargets = {
-  farmer: ["advisories", "listings", "orders", "products", "buying-requirements", "enquiries"],
+  farmer: ["advisories", "listings", "orders", "products", "buying-requirements", "enquiries", "product-enquiries"],
   officer: ["advisories&status=open", "advisories&status=assigned", "advisories&status=resolved"],
-  vendor: ["orders&status=placed", "products&status=low", "products&status=published"],
+  vendor: ["orders&status=placed", "products&status=low", "products&status=published", "product-enquiries"],
   company: ["listings", "buying-requirements#publish-requirement", "buying-requirements#my-requirements", "enquiries", "enquiries&status=answered"],
   admin: ["users&status=pending", "users", "prices", "activity", "system"],
 };

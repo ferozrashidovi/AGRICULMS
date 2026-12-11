@@ -77,6 +77,9 @@ class OwnerCenter extends Records
                 User::query()->lockForUpdate()->findOrFail($owner->id);
                 $listing = $role === 'company' && isset($input['listing_id'])
                     ? $this->scenarioListing($owner, $input['listing_id']) : null;
+                if (in_array($role, ['farmer', 'vendor'], true)) {
+                    $this->seedProductEnquiries($owner);
+                }
 
                 return [$this->profile($owner, $role), $listing];
             });
@@ -89,6 +92,33 @@ class OwnerCenter extends Records
         ]);
 
         return $demoListing ? response()->json(['listing_id' => $demoListing]) : response()->noContent();
+    }
+
+    protected function seedProductEnquiries(User $host): void
+    {
+        $farmer = $this->profile($host, 'farmer');
+        if (DB::table('product_enquiries')->where('farmer_id', $farmer->id)->whereNotNull('demo_key')->exists()) {
+            return;
+        }
+        $vendor = $this->profile($host, 'vendor');
+        $samples = [
+            ['pump', 'Irrigation pump', 'সেচ পাম্প', 'machinery', 'unit', 18000, 3, 1, 'সেচ পাম্পটি এই সপ্তাহে নেওয়া যাবে কি?'],
+            ['compost', 'Bagged compost', 'ব্যাগজাত কম্পোস্ট', 'fertilizer', 'kg', 25, 80, 20, '২০ কেজি কম্পোস্টের সরবরাহ খরচ জানাবেন।'],
+            ['seeds', 'Vegetable seed packet', 'সবজির বীজের প্যাকেট', 'seeds', 'piece', 60, 30, 5, '৫ প্যাকেট বীজ নিতে চাই। সংগ্রহের সময় জানাবেন।'],
+            ['spade', 'Garden spade', 'কোদাল', 'tools', 'piece', 450, 12, 2, '২টি কোদাল পাওয়া যাবে কি?'],
+        ];
+        foreach ($samples as [$key, $name, $bangla, $category, $unit, $price, $stock, $quantity, $message]) {
+            $product = DB::table('products')->where('vendor_id', $vendor->id)->where('is_demo', true)->where('name', $name)->first()
+                ?? $this->create('products', [
+                    'vendor_id' => $vendor->id, 'name' => $name, 'name_bn' => $bangla,
+                    'description' => 'Demo farm supply', 'category' => $category, 'unit' => $unit,
+                    'price' => $price, 'stock' => $stock, 'area' => 'narayanganj', 'is_demo' => true,
+                ]);
+            $this->create('product_enquiries', [
+                'farmer_id' => $farmer->id, 'product_id' => $product->id, 'display_name' => $farmer->name,
+                'quantity' => $quantity, 'message' => $message, 'is_demo' => true, 'demo_key' => $key,
+            ]);
+        }
     }
 
     protected function profile(User $owner, string $role): User

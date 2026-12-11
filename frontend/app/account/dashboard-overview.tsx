@@ -15,6 +15,7 @@ const actions: Record<Role, Action[]> = {
     ["products", "কৃষি উপকরণ", "Farm supplies", Package],
     ["buying-requirements", "কোম্পানির চাহিদা", "Buying requirements", ClipboardList],
     ["enquiries", "আমার ফসল কেনার অনুরোধ", "Purchase enquiries", Mail],
+    ["product-enquiries", "পণ্য কেনার অনুরোধ", "Buying requests", Inbox],
   ],
   officer: [
     ["advisories&status=open", "নতুন প্রশ্ন", "New questions", Inbox, "open"],
@@ -25,6 +26,7 @@ const actions: Record<Role, Action[]> = {
     ["orders&status=placed", "আসা অর্ডার", "Incoming orders", ShoppingBag, "incoming"],
     ["products&status=low", "কম মজুত", "Low stock", Boxes, "low"],
     ["products&status=published", "প্রকাশিত পণ্য", "Published products", Tractor, "published"],
+    ["product-enquiries", "আসা কেনার অনুরোধ", "Incoming buying requests", Inbox],
   ],
   company: [
     ["listings", "ফসল খুঁজুন", "Find crops", Search],

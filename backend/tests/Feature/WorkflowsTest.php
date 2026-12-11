@@ -204,11 +204,27 @@ class WorkflowsTest extends TestCase
         $origin = ['Origin' => 'http://127.0.0.1:3000'];
         $this->postJson('/api/demo/role', ['role' => 'farmer'], $origin)->assertNoContent();
         $this->getJson('/api/me', $origin)->assertOk()->assertJsonPath('role', 'farmer')->assertJsonPath('teacher_demo', true);
+        $requests = $this->getJson('/api/product-enquiries', $origin)->assertOk()->assertJsonCount(4, 'data')->json('data');
+        $product = $this->getJson('/api/products', $origin)->assertOk()->json('data.0');
+        $id = $this->postJson("/api/products/{$product['id']}/enquiries", [
+            'quantity' => 2, 'message' => 'Can I collect this tomorrow?',
+        ], $origin)->assertCreated()->json('id');
+        $this->getJson("/api/product-enquiries/$id", $origin)->assertOk()->assertJsonPath('message', 'Can I collect this tomorrow?');
+        $this->postJson('/api/demo/role', ['role' => 'vendor'], $origin)->assertNoContent();
+        $this->getJson('/api/product-enquiries', $origin)->assertOk()->assertJsonCount(5, 'data')
+            ->assertJsonPath('data.0.id', $id)->assertJsonPath('data.1.id', $requests[0]['id'])
+            ->assertJsonPath('data.1.is_demo', true);
+        $this->getJson('/api/notices', $origin)->assertOk()->assertJsonPath('data.0.kind', 'product-enquiry');
+        $this->getJson("/api/products/{$product['id']}", $origin)->assertOk()->assertJsonPath('stock', $product['stock']);
+        $this->assertDatabaseCount('orders', 1);
         $this->postJson('/api/demo/role', ['role' => 'officer'], $origin)->assertNoContent();
         $this->getJson('/api/me', $origin)->assertOk()->assertJsonPath('role', 'officer');
         $this->getJson('/api/advisories', $origin)->assertOk()->assertJsonCount(1, 'data');
         $this->getJson('/api/owner', $origin)->assertForbidden();
         $this->getJson('/api/public/crops')->assertJsonCount(0, 'data');
+        $this->getJson('/api/public/inputs')->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($this->account('farmer'))->getJson("/api/product-enquiries/$id")->assertNotFound();
+        $this->actingAs($this->account('vendor'))->getJson("/api/product-enquiries/$id")->assertNotFound();
     }
 
     public function test_voice_advisories_and_officer_hours(): void
