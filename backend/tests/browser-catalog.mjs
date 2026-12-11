@@ -209,6 +209,25 @@ foreach (json_decode(getenv('CATALOG_TEST_FIXTURES'), true) as $fixture) {
     await expect(publicPage.getByRole("article")).toContainText("500 kg");
     console.log("Chrome: Company enquiry and Farmer reply preserved crop quantity");
 
+    stage = "public enquiry reaches the signed-in farmer";
+    await publicPage.getByRole("link", exact("Send purchase enquiry")).click();
+    await publicPage.getByLabel("Requested quantity").fill("7");
+    await publicPage.getByLabel("Message", exact("Message")).fill("Public buyer asks to collect seven kg.");
+    await button(publicPage, "Send enquiry").click();
+    await expect(publicPage.getByText("Enquiry sent. No order has been confirmed.")).toBeVisible();
+    const guestReply = await publicPage.getByRole("link", exact("Open private link")).getAttribute("href");
+    await farmer.goto("/account?section=notices");
+    await farmer.locator(".dashboard-record").first().getByRole("link", exact("Open record")).click();
+    await expect(farmer.getByText("Public buyer asks to collect seven kg.")).toBeVisible();
+    await farmer.getByLabel("Reply", { exact: true }).fill("Seven kg can be collected on Friday.");
+    await button(farmer, "Send reply").click();
+    await expect(farmer.getByText(/Seven kg can be collected on Friday/)).toBeVisible();
+    await publicPage.goto(guestReply);
+    await expect(publicPage.getByText("Seven kg can be collected on Friday.")).toBeVisible();
+    await publicPage.goto(custom);
+    await expect(publicPage.getByRole("article")).toContainText("500 kg");
+    console.log("Chrome: guest buyer reached the signed-in Farmer by notification, received reply, and stock stayed unchanged");
+
     stage = "responsive forms";
     for (const width of [320, 390, 1440]) {
       const phone = await open(width);

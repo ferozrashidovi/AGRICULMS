@@ -73,7 +73,11 @@ function GuestForm() {
         setSaved({ id: result.id, link: mode === "equipment" ? undefined : window.location.origin + "/guest?mode=follow#" + token.current });
       }
     } catch (failure) {
-      setError(failure instanceof ApiError && failure.status === 429 ? "limit" : "save");
+      const detail = failure instanceof ApiError ? failure : null;
+      setError(detail?.status === 429 ? "limit"
+        : mode === "crop-interest" && detail?.status === 404 ? "listing"
+        : mode === "crop-interest" && detail?.fields.quantity ? "quantity"
+        : "save");
     } finally {
       locked.current = false;
       setBusy(false);
@@ -108,6 +112,8 @@ function GuestForm() {
     {demo && <p role="status">{t("ডেমো কাজের জন্য ড্যাশবোর্ডের ফর্ম ব্যবহার করুন।", "Use the dashboard forms for demo work.")}{" "}
       <Link className="card-link" href="/account">{t("ড্যাশবোর্ড খুলুন", "Open dashboard")}</Link></p>}
     {error && <p role="alert" className="text-red-800">{error === "limit" ? t("কিছুক্ষণ পরে চেষ্টা করুন।", "Try again in a minute.")
+      : error === "listing" ? t("এই ফসলের তালিকাটি এখন আর খোলা নেই। ফসলের বাজার থেকে আরেকটি তালিকা দেখুন।", "This crop listing is no longer open. Choose another listing from the crop market.")
+      : error === "quantity" ? t("তালিকায় দেখানো পরিমাণের মধ্যে লিখে আবার পাঠান।", "Enter a quantity within the amount listed and try again.")
       : error === "private" ? t("এই ব্যক্তিগত রেকর্ডটি পাওয়া যায়নি।", "This private record could not be found.")
       : t("সংরক্ষণ করা যায়নি। তথ্য মিলিয়ে আবার চেষ্টা করুন।", "Could not save. Check the fields and try again.")}</p>}
     {saved && <section className="dashboard-card grid max-w-xl gap-3">

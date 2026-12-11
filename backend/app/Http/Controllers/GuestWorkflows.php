@@ -7,6 +7,7 @@ use App\Support\PublicCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class GuestWorkflows extends Records
 {
@@ -166,7 +167,11 @@ class GuestWorkflows extends Records
             ->whereIn('farmer_id', PublicCatalog::visibleOwners('farmer')))
             ->where(fn ($available) => $available->whereNull('expires_on')->orWhere('expires_on', '>=', now('Asia/Dhaka')->toDateString()))
             ->lockForUpdate()->find($data['listing_id']) ?? abort(404);
-        abort_if((float) $data['quantity'] > (float) $listing->quantity, 422);
+        if ((float) $data['quantity'] > (float) $listing->quantity) {
+            throw ValidationException::withMessages([
+                'quantity' => 'Requested quantity exceeds the quantity listed.',
+            ]);
+        }
         $company = $this->guestProfile($data['display_name'] ?? null, 'company');
         unset($data['display_name']);
         $enquiry = $this->create('enquiries', $data + ['company_id' => $company]);

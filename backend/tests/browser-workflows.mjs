@@ -297,13 +297,14 @@ for (const {name,...options} of profiles) {
     await go(admin,"কার্যক্রম");
     await expect(admin.getByRole("heading",exact("অ্যাকাউন্ট সক্রিয় করা হয়েছে")).first()).toBeVisible();
     await go(admin,"সিস্টেমের অবস্থা");
-    await expect(admin.getByText("PostgreSQL · সংযোগ পরীক্ষা সফল",{exact:true})).toBeVisible();
+    const postgres = admin.locator(".metric-tile").filter({hasText:"PostgreSQL"});
+    await expect(postgres).toContainText("সংযোগ পরীক্ষা সফল");
     await admin.route("http://127.0.0.1:8100/api/admin/system", route => route.fulfill({status:503,json:{message:"Unavailable"},headers:{
       "Access-Control-Allow-Origin":baseURL,"Access-Control-Allow-Credentials":"true",
     }}));
     await action(admin,"আবার যাচাই করুন").click();
     await expect(admin.getByText("সংযোগ পাওয়া যাচ্ছে না",{exact:true})).toBeVisible();
-    await expect(admin.getByText("PostgreSQL · যাচাই করা যায়নি",{exact:true})).toBeVisible();
+    await expect(postgres).toContainText("যাচাই করা যায়নি");
     await admin.unroute("http://127.0.0.1:8100/api/admin/system");
     await go(admin,"বাজারদর");
     const quote="পরীক্ষার আলু "+suffix, source="ডেমো উৎস "+suffix;

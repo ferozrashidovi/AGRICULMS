@@ -182,6 +182,10 @@ $env:BROWSER_CHANNEL = 'chrome'
 
 শুধু পাবলিক পেজ যাচাই করতে `AGRICULMS_PUBLIC_URL`-এ Railway URL দিয়ে `browser-catalog.mjs` চালান। এই মোডে কোনো অ্যাকাউন্ট, তালিকা, enquiry বা order তৈরি হয় না।
 
+## পরিচালনা ও প্রশিক্ষণ
+
+সবার জন্য পাবলিক ফর্ম, পাঁচটি রোল, অনুমোদন, রিপোর্ট ও ডিফেন্সের ধাপ দেখুন [বাংলা অপারেটর গাইডে](docs/OPERATOR-HANDBOOK-BN.md)।
+
 ## প্রকল্পের পরিধি
 
 
