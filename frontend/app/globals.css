@@ -214,6 +214,30 @@ a.dashboard-recent-row:hover { background: #f6f9f1; }
 .catalog-field textarea, .catalog-field input, .catalog-field select { min-width: 0; width: 100%; }
 .catalog-total { padding: .7rem; background: var(--selected); border-radius: .5rem; font-weight: 750; overflow-wrap: anywhere; }
 .catalog-photo { display: block; max-width: 100%; max-height: 18rem; border-radius: .6rem; object-fit: contain; object-position: left; }
+.catalog-photo.product-photo, .catalog-photo.crop-photo { width: 100%; aspect-ratio: 3/2; object-position: center; background: #f8f4eb; }
+.catalog-photo.crop-photo { object-fit: cover; }
+.photo-caption { display: inline-block; margin-top: .35rem; color: #46584b; font-size: .74rem; }
+.feed-illustrated::before, .illustrated-service::before {
+  content: ""; display: block; min-height: clamp(6rem, 11vw, 9rem); border-radius: .65rem;
+  background: var(--scene) center 51% / cover no-repeat #eaf2e3;
+}
+.feed-illustrated[data-scene="weather"] { --scene: url("/illustrations/weather.webp"); }
+.feed-illustrated[data-scene="market"] { --scene: url("/illustrations/market.webp"); }
+.illustrated-service { --scene: url("/illustrations/crops.webp"); }
+.illustrated-service[data-service="advice"] { --scene: url("/illustrations/advice.webp"); }
+.advisory-illustrated {
+  background-image: linear-gradient(90deg,#edf6f0 44%,#edf6f05c),url("/illustrations/advice.webp");
+  background-size: auto, 46% auto; background-position: center, right 48%; background-repeat: no-repeat;
+  min-height: 7rem;
+}
+.recent-thumbnail {
+  display: grid; position: relative; place-items: end start; flex: none; width: 48px; height: 44px;
+  border-radius: .65rem; background: url("/illustrations/market.webp") center / cover #e9f3e8;
+}
+.recent-thumbnail[data-subject="advisories"] { background-image: url("/illustrations/advice.webp"); }
+.recent-thumbnail[data-subject="listings"] { background-image: url("/illustrations/crops.webp"); }
+.recent-thumbnail[data-subject="products"],.recent-thumbnail[data-subject="orders"] { background-image: url("/illustrations/tool-watering-can.webp"); }
+.recent-thumbnail svg { width: 18px; height: 18px; border-radius: .25rem; background: white; padding: 2px; }
 .catalog-placeholder { display: grid; min-height: 6rem; place-items: center; border-radius: .6rem; background: var(--selected); color: var(--green-hover); }
 @media (max-width: 900px) {
   .nav-toggle { display: inline-flex; }

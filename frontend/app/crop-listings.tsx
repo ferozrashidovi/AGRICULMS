@@ -13,7 +13,7 @@ export type PublicCrop = {
   display_name?: string;
 };
 
-export function cropName(crop: PublicCrop, language: Language) {
+export function cropName(crop: Pick<PublicCrop, "crop" | "crop_key">, language: Language) {
   return catalogLabel(crops, crop.crop_key ?? crop.crop, language);
 }
 
@@ -26,16 +26,20 @@ const photoCredits = {
   onion: ["Red_onion_bulb.jpg", "Epolk", "4.0"],
   garlic: ["Garlic_Bulbs.jpg", "JJ Harrison", "3.0"],
 } as const;
+const cropIllustrations = new Set(["wheat", "barley", "potato", "red-lentils"]);
 
-export function CropPhoto({ crop, language, credits = false }: { crop: PublicCrop; language: Language; credits?: boolean }) {
+export function CropPhoto({ crop, language, credits = false }: { crop: Pick<PublicCrop, "crop" | "crop_key" | "photo">; language: Language; credits?: boolean }) {
   const [failed, setFailed] = useState(false);
   const key = crop.crop_key as keyof typeof photoCredits;
-  const sample = !crop.photo && crop.is_demo && Object.hasOwn(photoCredits, key) ? photoCredits[key] : undefined;
-  const source = crop.photo || (sample ? `/crop-${key}.webp` : null);
-  if (!source || failed) return <div className="catalog-placeholder" aria-hidden="true"><Wheat size={30} /></div>;
+  const uploaded = !!crop.photo && !failed;
+  const sample = !uploaded && Object.hasOwn(photoCredits, key) ? photoCredits[key] : undefined;
+  const specific = !!crop.crop_key && cropIllustrations.has(crop.crop_key);
+  const source = uploaded ? crop.photo : sample ? `/crop-${key}.webp` : `/illustrations/${specific ? crop.crop_key : "crops"}.webp`;
   return <figure>
     {/* eslint-disable-next-line @next/next/no-img-element -- The public static export serves optimized local assets and existing inline uploads. */}
-    <img className="catalog-photo" src={source} alt={cropName(crop, language)} loading="lazy" decoding="async" onError={() => setFailed(true)} />
+    <img className="catalog-photo crop-photo" src={source} alt={uploaded || sample || specific ? cropName(crop, language) : ""}
+      loading="lazy" decoding="async" onError={uploaded ? () => setFailed(true) : undefined} />
+    {!uploaded && !sample && <figcaption className="photo-caption">{language === "bn" ? "প্রতিনিধিত্বমূলক AI ছবি" : "Representative AI illustration"}</figcaption>}
     {sample && <figcaption className="text-xs">{language === "bn" ? "প্রতিনিধিত্বমূলক ছবি" : "Representative photo"} · {sample[1]}
       {credits && <> · <a href={`https://commons.wikimedia.org/wiki/File:${sample[0]}`}>{language === "bn" ? "উৎস" : "Source"}</a> · <a href={`https://creativecommons.org/licenses/by-sa/${sample[2]}/`}>CC BY-SA {sample[2]}</a> · {language === "bn" ? "আকার বদলে WebP করা হয়েছে" : "Resized and converted to WebP"}</>}</figcaption>}
   </figure>;

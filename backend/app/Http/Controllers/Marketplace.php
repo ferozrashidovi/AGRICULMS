@@ -9,7 +9,9 @@ use Illuminate\Support\Facades\DB;
 
 class Marketplace extends Records
 {
-    private const MEDIA_KEY = "case when is_demo and demo_key in ('power-tiller', 'maize-sheller') then demo_key end as media_key";
+    private const MEDIA_KEY = "case when is_demo and demo_key in ('power-tiller', 'maize-sheller', 'irrigation-pump',
+        'paddy-reaper', 'paddy-thresher', 'fertilizer-compost', 'seeds-vegetable', 'seed-mustard', 'tool-spade', 'tool-watering-can')
+        then demo_key end as media_key";
     public function productEnquiries(Request $request)
     {
         $vendor = $this->allow($request, 'vendor');

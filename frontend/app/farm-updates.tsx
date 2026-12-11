@@ -45,7 +45,7 @@ export function WeatherPanel({ area, language, compact = false }: { area: Area; 
     ["wind_speed_10m", t("বাতাসের গতি", "Wind speed")],
   ];
 
-  return <section className="feed-panel" aria-label={t("এলাকার আবহাওয়া", "Local weather")}>
+  return <section className="feed-panel feed-illustrated" data-scene="weather" aria-label={t("এলাকার আবহাওয়া", "Local weather")}>
     <div className="feed-heading"><CloudSun size={22} aria-hidden="true" /><h3>{t("এলাকার আবহাওয়া", "Local weather")}</h3></div>
     <p className="feed-location">{areaLabel(area, language)}</p>
     {loading && <p role="status">{t("আবহাওয়া লোড হচ্ছে…", "Loading weather…")}</p>}
@@ -112,7 +112,7 @@ export function MarketPrices({ area, crop, onCropChange, language, compact = fal
   if (compact) { filters.set("limit", "4"); filters.set("distinct", "1"); }
   const { data, error, loading, retry } = usePublicResource<Page<Price>>(`/prices?${filters}`);
   const t = (bn: string, en: string) => language === "bn" ? bn : en;
-  return <section className="feed-panel" aria-label={t("প্রকাশিত বাজারদর", "Published market prices")}>
+  return <section className="feed-panel feed-illustrated" data-scene="market" aria-label={t("প্রকাশিত বাজারদর", "Published market prices")}>
     <div className="feed-heading"><Tags size={22} aria-hidden="true" /><h3>{t("সর্বশেষ প্রকাশিত বাজারদর", "Latest published market prices")}</h3></div>
     <p className="feed-location">{areaLabel(area, language)}</p>
     <label className="grid gap-1 text-sm font-bold">{t("ফসল বাছাই করুন", "Select a crop")}

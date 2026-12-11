@@ -93,7 +93,7 @@ export default function Home() {
           <h2 id="services-title">{t("কৃষকের জন্য সেবা", "Services for farmers")}</h2>
           <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {items.map(({ id, label, Icon, summary, href }) => (
-              <Link className="service-tile" href={href} key={id} aria-label={label}>
+              <Link className="service-tile illustrated-service" data-service={id} href={href} key={id} aria-label={label}>
                 <div className="tile-top"><span className="service-icon" data-kind={id}><Icon size={24} aria-hidden="true" /></span><ChevronRight size={20} aria-hidden="true" /></div>
                 <h3>{label}</h3><p>{summary}</p>
               </Link>

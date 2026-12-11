@@ -13,6 +13,8 @@ import { RequirementWorkspace } from "../buying-requirements";
 import { DashboardActions } from "./dashboard-overview";
 import VoiceNote from "./voice-note";
 import ConsultationHours from "./consultation-hours";
+import { CropPhoto } from "../crop-listings";
+import { ProductPicture } from "../product-picture";
 import ActivityReport from "./activity-report";
 import { advisoryAudioUrl } from "../workspace-api";
 
@@ -313,6 +315,11 @@ export default function Dashboard({ account, language, section, record, initialS
     const adminActions = ({ pending: ["active", "rejected"], active: ["suspended"], suspended: ["active"], rejected: ["active"] } as Record<string, string[]>)[status] ?? [];
     const noticeSection = ({ advisory: "advisories", order: "orders", enquiry: "enquiries" } as Record<string, string>)[String(entry.kind)];
     return <article key={entry.id} className="dashboard-record min-w-0 break-words">
+      {current === "listings" && <CropPhoto crop={{crop:String(entry.crop ?? ""), crop_key:typeof entry.crop_key === "string" ? entry.crop_key : null,
+        photo:typeof entry.photo === "string" ? entry.photo : undefined}} language={language} credits={detail} />}
+      {current === "products" && <ProductPicture product={{name, name_bn:typeof entry.name_bn === "string" ? entry.name_bn : undefined,
+        category:String(entry.category ?? ""), is_demo:Boolean(entry.is_demo), photo:typeof entry.photo === "string" ? entry.photo : undefined,
+        media_key:typeof entry.media_key === "string" ? entry.media_key : typeof entry.demo_key === "string" ? entry.demo_key : undefined}} language={language} details={detail} />}
       <h3>{name}</h3>
       {Boolean(entry.is_demo) && <p className="font-bold">{t("ডেমো তথ্য", "Demo data")}</p>}
       {status && <div className="mt-2"><span className="status-pill" data-tone={["pending", "placed", "open", "assigned"].includes(status) ? "pending" : ["rejected", "suspended", "cancelled"].includes(status) ? "danger" : undefined}>{label(status, t)}</span></div>}
@@ -371,7 +378,7 @@ export default function Dashboard({ account, language, section, record, initialS
     </ResponsiveNav>;
   return <section className="mt-4 grid gap-4">
     {current !== "overview" && navigation}
-    {current !== "profile" && <>{current === "overview" ? <DashboardActions role={account.role} owner={Boolean(showAdminPanel)} attention={overview?.attention} t={t} /> : <div className={current === "advisories" ? "workspace-banner" : "workspace-heading"}>
+    {current !== "profile" && <>{current === "overview" ? <DashboardActions role={account.role} owner={Boolean(showAdminPanel)} attention={overview?.attention} t={t} /> : <div className={current === "advisories" ? "workspace-banner advisory-illustrated" : "workspace-heading"}>
       <span className="service-icon"><SectionIcon size={24} aria-hidden="true" /></span>
       <h2>{label(current, t)}</h2>
       {current === "advisories" && !detail && account.role === "farmer" && !startNew && <Link className="primary !mt-0 gap-2" href={url("advisories&create=1")}><Plus size={18} aria-hidden="true" />{t("পরামর্শ চাইুন", "Request advice")}</Link>}
@@ -441,7 +448,7 @@ export default function Dashboard({ account, language, section, record, initialS
                 const name = String(entry.title ?? entry.product_name ?? entry.crop ?? entry.name ?? "#" + entry.id);
                 const status = key === "listings" && entry.status === "open" ? t("প্রকাশিত", "Published") : label(String(entry.status ?? ""), t);
                 const target = menu.includes(key) && recordSections.includes(key) ? url(key, entry.id) : showAdminPanel ? url("center") : undefined;
-                const content = <><Icon className="dashboard-recent-icon" size={20} aria-hidden="true" /><span className="dashboard-recent-name">
+                const content = <><span className="recent-thumbnail" data-subject={key} aria-hidden="true"><Icon className="dashboard-recent-icon" size={18} /></span><span className="dashboard-recent-name">
                   <strong>{name}</strong><small>{[entry.crop && key === "advisories" ? String(entry.crop) : "", entry.area ? String(entry.area) : "", date(entry.created_at, language)].filter(Boolean).join(" · ")}</small>
                 </span>{entry.status ? <span className="status-pill" data-tone={["open", "placed", "pending"].includes(String(entry.status)) && key !== "listings" ? "pending" : undefined}>{status}</span> : null}</>;
                 return <li key={key + entry.id}>{target ? <Link className="dashboard-recent-row" href={target}>{content}</Link> : <div className="dashboard-recent-row">{content}</div>}</li>;
